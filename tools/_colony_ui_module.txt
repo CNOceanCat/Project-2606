@@ -1,0 +1,32 @@
+def ui_text_w(font, text):
+    """按 draw_text 的实际回退字体测量宽度（中文回退到 FONT_S 等）。"""
+    fb = MONO_FALLBACK.get(font)
+    if fb is not None:
+        try:
+            str(text).encode("ascii")
+        except UnicodeEncodeError:
+            font = fb
+    return font.size(str(text))[0]
+
+
+def ui_fit_text(font, text, max_w, ellipsis="…"):
+    """按像素宽度截断并加省略号。"""
+    text = str(text)
+    if max_w <= 0:
+        return ""
+    if ui_text_w(font, text) <= max_w:
+        return text
+    while text and ui_text_w(font, text + ellipsis) > max_w:
+        text = text[:-1]
+    return (text + ellipsis) if text else ""
+
+
+def ui_text_right(surf, text, font, color, right_x, y):
+    """右对齐绘制，宽度按 draw_text 的实际回退字体计算。"""
+    draw_text(surf, str(text), font, color, right_x - ui_text_w(font, text), y)
+
+
+def ui_num(value):
+    """配方数量：整数不显示小数，零头保留一位。"""
+    value = float(value)
+    return f"{value:.0f}" if abs(value - round(value)) < 0.05 else f"{value:.1f}"

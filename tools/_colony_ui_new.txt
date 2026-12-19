@@ -1,0 +1,1155 @@
+# ============================================================
+#  殖民地 3.0：只读汇总 / 绘制组件 / 列表页 / 详情页 / 交互
+# ============================================================
+
+    # --------------------------------------------------------
+    #  只读汇总：收入拆分 / 链路 / 防御 / 特性说明
+    # --------------------------------------------------------
+    def colony_income_parts(self, c=None):
+        """每 30 秒金币产出的拆分：设施、人口、贸易。公式与旧 colony_income 一致。"""
+        c = c or self.colony
+        if c is None or c.hp <= 0:
+            return {"facility": 0.0, "pop": 0.0, "trade": 0.0, "total": 0.0}
+        governor = AI_CORE_CFG.get(c.governor) if getattr(c, "governor", None) else None
+        acc = clamp(c.accessibility, 0.0, 1.4)
+        facility = 0.0
+        for fid, lv in c.facilities.items():
+            if fid == "population" or lv <= 0:
+                continue
+            spec = COLONY_CFG["facilities"].get(fid, {})
+            base = spec.get("income", 0.0) * lv
+            if base <= 0:
+                continue
+            item = COLONY_ITEM_CFG.get(c.items.get(fid, ""), {})
+            base += item.get("income", 0.0)
+            base *= 1.0 + c.trait_income(fid)
+            if spec.get("production"):
+                base *= c.production.get(fid, {}).get("ratio", 1.0)
+            admin = AI_CORE_CFG.get((c.admins or {}).get(fid))
+            if admin:
+                base *= 1.0 + admin["mult"]
+            facility += base
+        housing = max(1, c.facilities.get("population", 1))
+        pop = c.pop * COLONY_CFG["pop_income"] * (0.35 + 0.65 * acc) \
+            * (1.0 + 0.12 * (housing - 1)) * (0.55 if c.famine else 1.0)
+        trade = sum(link["flow"] * COLONY_CFG["trade_gold"] for link in c.links)
+        trade *= (1.0 + c.trait_effect("income_all"))
+        mult = (COLONY_CFG["governor_omega_mult"]
+                if governor is AI_CORE_CFG.get("omega") else 1.0)
+        return {"facility": facility * mult, "pop": pop * mult,
+                "trade": trade * mult, "total": (facility + pop + trade) * mult}
+
+    def colony_income(self, c=None):
+        """每 30 秒的金币产出估算：设施（受缺料影响）+ 人口 + 贸易。"""
+        return self.colony_income_parts(c)["total"]
+
+    def _facility_income(self, c, fid, lv):
+        spec = COLONY_CFG["facilities"].get(fid, {})
+        base = spec.get("income", 0.0) * max(0, lv)
+        if base <= 0 and not c.items.get(fid):
+            return 0.0
+        item = COLONY_ITEM_CFG.get(c.items.get(fid, ""), {})
+        base += item.get("income", 0.0)
+        base *= 1.0 + c.trait_income(fid)
+        if spec.get("production"):
+            base *= c.production.get(fid, {}).get("ratio", 1.0)
+        admin = AI_CORE_CFG.get((c.admins or {}).get(fid))
+        if admin:
+            base *= 1.0 + admin["mult"]
+        governor = AI_CORE_CFG.get(c.governor) if getattr(c, "governor", None) else None
+        if governor is AI_CORE_CFG.get("omega"):
+            base *= COLONY_CFG["governor_omega_mult"]
+        return base
+
+    def colony_link_rows(self, c):
+        """UI 用链路列表：按流通值从高到低。"""
+        rows = []
+        for link in c.links:
+            other = self.colony_by_uid(link.get("to"))
+            kind = COLONY_LINK_CFG["kinds"].get(link.get("kind", "road"), {})
+            rows.append({
+                "kind": kind.get("name", "公路"),
+                "color": kind.get("color", (110, 122, 140)),
+                "name": other.name if other is not None else "未知",
+                "flow": float(link.get("flow", 0.0)),
+                "dist": c.pos.distance_to(other.pos) if other is not None else 0.0,
+            })
+        rows.sort(key=lambda r: r["flow"], reverse=True)
+        return rows
+
+    def colony_defense_summary(self, c):
+        lv = max(0, min(3, c.facilities.get("station", 0)))
+        sc = COLONY_CFG["station_cfg"]
+        return {
+            "station_lv": lv,
+            "turrets": sc["turrets"][lv],
+            "main_guns": lv,
+            "armor": sc["armor"][lv],
+            "hp_bonus": sc["hp_bonus"][lv],
+            "shield": getattr(c, "shield", 0.0),
+            "max_shield": getattr(c, "max_shield", 0.0),
+            "patrol_cap": self.ally_cap(c),
+            "completeness": self.colony_industry_completeness(c),
+        }
+
+    def colony_warnings(self, c):
+        out = []
+        if c.hp <= 0:
+            return [("已摧毁", VISUAL["red"])]
+        if c.famine:
+            out.append(("缺粮", VISUAL["red"]))
+        if c.unrest:
+            out.append(("缺工业品", VISUAL["orange"]))
+        stopped = [COLONY_CFG["facilities"].get(fid, {}).get("name", fid)
+                   for fid, st in c.production.items() if st.get("ratio", 1.0) < 0.99]
+        if stopped:
+            out.append(("停产：" + "、".join(stopped[:2]), VISUAL["orange"]))
+        if c.alert > 0:
+            out.append(("交战中", VISUAL["orange"]))
+        if c.hp < c.max_hp * 0.60:
+            out.append((f"结构 {c.hp / max(1.0, c.max_hp):.0%}", VISUAL["red"]))
+        growth = self.colony_pop_growth(c)[0]
+        if growth < -0.5:
+            out.append(("人口流失", VISUAL["orange"]))
+        return out[:4]
+
+    def _trait_effect_text(self, spec):
+        parts = []
+        for fid, val in (spec.get("income") or {}).items():
+            fname = COLONY_CFG["facilities"].get(fid, {}).get("name", fid)
+            parts.append(f"{fname} {val:+.0%}")
+        for fid, resmap in (spec.get("out") or {}).items():
+            for rid, mult in resmap.items():
+                rname = COLONY_RES_CFG.get(rid, {}).get("name", rid)
+                parts.append(f"{rname} {(float(mult) - 1.0):+.0%}")
+        if spec.get("income_all"):
+            parts.append(f"全部产出 {spec['income_all']:+.0%}")
+        if spec.get("pop_growth"):
+            parts.append(f"人口增长 {spec['pop_growth']:+.0%}")
+        if spec.get("pop_cap"):
+            parts.append(f"人口上限 {spec['pop_cap']:+.0%}")
+        if spec.get("hazard"):
+            parts.append(f"环境危险 {spec['hazard']:+.0%}")
+        if spec.get("access"):
+            parts.append(f"流通 {spec['access']:+.2f}")
+        if spec.get("flow"):
+            parts.append(f"链路流通 {(float(spec['flow']) - 1.0):+.0%}")
+        if spec.get("build_cost"):
+            parts.append(f"造价 {(float(spec['build_cost']) - 1.0):+.0%}")
+        if spec.get("raid"):
+            parts.append(f"围剿频率 {(float(spec['raid']) - 1.0):+.0%}")
+        return " · ".join(parts) if parts else "无额外效果"
+
+    # --------------------------------------------------------
+    #  绘制组件
+    # --------------------------------------------------------
+    def _draw_kpi_card(self, surf, rect, label, value, sub, accent=None, warn=None):
+        pygame.draw.rect(surf, TUI["panel_hi"], rect)
+        pygame.draw.rect(surf, TUI["line"], rect, 1)
+        col = warn or accent or VISUAL["accent"]
+        pygame.draw.rect(surf, col, (rect.x, rect.y, 3, rect.height))
+        draw_text(surf, label, FONT_SMALL, TUI["subtle"], rect.x + 12, rect.y + 6)
+        draw_text(surf, value, FONT_MONO_L, warn or VISUAL["text"],
+                  rect.x + 12, rect.y + 19)
+        draw_text(surf, ui_fit_text(FONT_SMALL, sub, rect.width - 22),
+                  FONT_SMALL, TUI["inactive"], rect.x + 12, rect.y + 42)
+
+    def _draw_status_chip(self, surf, x, y, text, color, font=None, h=20):
+        font = font or FONT_MONO_S
+        w = ui_text_w(font, text) + 16
+        rect = pygame.Rect(x, y, w, h)
+        pygame.draw.rect(surf, shade(color, 0.16), rect)
+        pygame.draw.rect(surf, shade(color, 0.62), rect, 1)
+        pygame.draw.rect(surf, color, (rect.x, rect.y, 3, rect.height))
+        draw_text(surf, text, font, color, rect.x + 9, rect.y + 3)
+        return rect
+
+    def _draw_trait_chips(self, surf, obj, x, y, font=None, maxn=4, max_w=None):
+        font = font or FONT_MONO_S
+        xx = x
+        shown = 0
+        for tid, spec in obj.trait_specs()[:maxn]:
+            label = spec["name"]
+            w = ui_text_w(font, label) + 30
+            if max_w is not None and xx + w > x + max_w:
+                break
+            col = VISUAL["green"] if spec.get("good") else VISUAL["red"]
+            box = pygame.Rect(xx, y, w, 20)
+            pygame.draw.rect(surf, shade(col, 0.16), box)
+            pygame.draw.rect(surf, shade(col, 0.50), box, 1)
+            icon = self.market_icon(tid, 13)
+            if icon is not None:
+                surf.blit(icon, (xx + 5, y + 3))
+            draw_text(surf, label, font, col, xx + 21, y + 3)
+            xx += w + 6
+            shown += 1
+        if len(obj.traits) > shown:
+            draw_text(surf, f"+{len(obj.traits) - shown}", FONT_SMALL,
+                      TUI["subtle"], xx + 2, y + 4)
+        if not obj.traits:
+            draw_text(surf, "无特性", FONT_SMALL, TUI["subtle"], x, y + 4)
+        return xx
+
+    def _draw_level_pips(self, surf, x, y, level, total=3, color=None,
+                         seg_w=9, seg_h=3, gap=2):
+        for i in range(total):
+            pygame.draw.rect(surf, (color or VISUAL["green"]) if i < level else TUI["line"],
+                             (x + i * (seg_w + gap), y, seg_w, seg_h))
+
+    def _draw_button(self, surf, rect, label, enabled=True, primary=True):
+        if rect.width <= 0 or rect.height <= 0:
+            return
+        mouse = pygame.mouse.get_pos()
+        hov = enabled and rect.collidepoint(mouse)
+        if primary and enabled:
+            bg = VISUAL["accent_lt"] if hov else VISUAL["accent"]
+            fg = VISUAL["bg"]
+            border = VISUAL["accent_lt"]
+        else:
+            bg = TUI["selected"] if hov else TUI["panel_hi"]
+            fg = VISUAL["text"] if enabled else TUI["subtle"]
+            border = VISUAL["accent"] if hov else TUI["line"]
+        pygame.draw.rect(surf, bg, rect)
+        pygame.draw.rect(surf, border, rect, 1)
+        draw_text(surf, label, FONT_S, fg, rect.centerx, rect.centery, center=True)
+
+    def _draw_empty_state(self, surf, rect, title, hint):
+        pygame.draw.rect(surf, TUI["panel"], rect)
+        pygame.draw.rect(surf, TUI["line"], rect, 1)
+        cy = rect.centery - 10
+        draw_text(surf, title, FONT_M, TUI["inactive"], rect.centerx, cy, center=True)
+        draw_text(surf, hint, FONT_SMALL, TUI["subtle"], rect.centerx,
+                  cy + 28, center=True)
+
+    def colony_blueprint_icon(self, fid, size, level=0):
+        """产业贴图蓝图化：灰度 → 主色着色 → 提亮暗部。"""
+        key = ("bp", fid, int(size), int(level))
+        cache = getattr(self, "_colony_bp_cache", None)
+        if cache is None:
+            cache = {}
+            self._colony_bp_cache = cache
+        if key in cache:
+            return cache[key]
+        src = self.industry_icon(fid, size, level)
+        if src is None:
+            cache[key] = None
+            return None
+        try:
+            img = pygame.transform.grayscale(src).convert_alpha()
+        except Exception:
+            img = src.convert_alpha()
+        tint = pygame.Surface(img.get_size(), pygame.SRCALPHA)
+        tint.fill((*VISUAL["accent"], 255))
+        img.blit(tint, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        lift = pygame.Surface(img.get_size(), pygame.SRCALPHA)
+        lift.fill((14, 18, 26, 255))
+        img.blit(lift, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+        cache[key] = img
+        return img
+
+    def _draw_blueprint_frame(self, surf, rect, fid, lv, built=True):
+        pygame.draw.rect(surf, (12, 17, 24), rect)
+        img = self.colony_blueprint_icon(fid, max(8, rect.width - 2), max(1, lv))
+        if img is not None:
+            if not built:
+                img = img.copy()
+                img.set_alpha(84)
+            iw, ih = img.get_size()
+            surf.blit(img, (rect.x + (rect.width - iw) // 2,
+                            rect.y + (rect.height - ih) // 2))
+        grid = pygame.Surface(rect.size, pygame.SRCALPHA)
+        for gx in range(0, rect.width, 16):
+            pygame.draw.line(grid, (126, 162, 224, 24), (gx, 0), (gx, rect.height))
+        for gy in range(0, rect.height, 16):
+            pygame.draw.line(grid, (126, 162, 224, 24), (0, gy), (rect.width, gy))
+        surf.blit(grid, rect.topleft)
+        border = VISUAL["accent"] if lv >= 2 else TUI["line"]
+        pygame.draw.rect(surf, border, rect, 2 if lv >= 3 else 1)
+        col = VISUAL["accent"]
+        L = 8
+        for (px, py, sx, sy) in ((rect.x, rect.y, 1, 1),
+                                 (rect.right - 1, rect.y, -1, 1),
+                                 (rect.x, rect.bottom - 1, 1, -1),
+                                 (rect.right - 1, rect.bottom - 1, -1, -1)):
+            pygame.draw.line(surf, col, (px, py), (px + sx * L, py), 2)
+            pygame.draw.line(surf, col, (px, py), (px, py + sy * L), 2)
+
+    # --------------------------------------------------------
+    #  列表页：KPI 条 + 殖民地卡片 + 待定建设地址
+    # --------------------------------------------------------
+    def draw_colony_list_view(self, surf, panel, mouse):
+        self.colony_menu = None
+        self.colony_menu_rects = []
+        self.colony_found_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_manage_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_list_rects = []
+        self.colony_site_rects = []
+        x0 = panel.left + 24
+        x1 = panel.right - 24
+        entries = self.colony_list_entries()
+        idx = max(0, min(max(0, len(entries) - 1), getattr(self, "colony_index", 0)))
+
+        total_pop = sum(c.pop for c in self.colonies)
+        total_inc = sum(self.colony_income(c) for c in self.colonies)
+        total_links = sum(len(c.links) for c in self.colonies) // 2
+        avg_acc = (sum(c.accessibility for c in self.colonies) / len(self.colonies)
+                   if self.colonies else 0.0)
+        roads = sum(1 for c in self.colonies for l in c.links if l.get("kind") == "road") // 2
+        rails = sum(1 for c in self.colonies for l in c.links if l.get("kind") == "rail") // 2
+        ships = sum(1 for c in self.colonies for l in c.links
+                    if l.get("kind") == "shipping") // 2
+        surveyed = sum(1 for s in self.sites if s.surveyed)
+
+        draw_text(surf, "C O L O N Y   N E T W O R K", FONT_MONO_L, VISUAL["accent"],
+                  panel.centerx, panel.top + 8, center=True)
+        ui_text_right(surf, f"{self.player.gold} G", FONT_MONO, VISUAL["gold"],
+                      x1 - 56, panel.top + 16)
+        self.colony_close_rect = pygame.Rect(panel.right - 40, panel.top + 10, 28, 28)
+        pygame.draw.rect(surf, TUI["panel_hi"], self.colony_close_rect)
+        pygame.draw.rect(surf, VISUAL["accent"], self.colony_close_rect, 1)
+        draw_text(surf, "X", FONT_MONO, VISUAL["accent"],
+                  self.colony_close_rect.centerx, self.colony_close_rect.centery - 1,
+                  center=True)
+
+        # ---- KPI 条 ----
+        kpi_y = panel.top + 42
+        gap = 12
+        card_w = (x1 - x0 - gap * 3) // 4
+        kpis = [
+            ("殖民地 / 总人口", f"{len(self.colonies)} / {total_pop:.0f}",
+             f"待定建设地址 {len(self.sites)}", None, None),
+            ("网络净产出", f"{total_inc:+.0f} G",
+             "每 30 秒 · 设施 / 人口 / 贸易", VISUAL["gold"], None),
+            ("链路 / 平均流通", f"{total_links} / {avg_acc:.2f}",
+             f"公路 {roads} · 铁路 {rails} · 航线 {ships}", None, None),
+            ("已勘探地址", f"{surveyed}/{len(self.sites)}",
+             "抵近 280m 内自动扫描", None, None),
+        ]
+        for i, (label, value, sub, accent, warn) in enumerate(kpis):
+            self._draw_kpi_card(surf, pygame.Rect(x0 + i * (card_w + gap), kpi_y,
+                                                   card_w, 58),
+                                label, value, sub, accent=accent, warn=warn)
+
+        # ---- 左：已有殖民地卡片 ----
+        left_w = 700
+        top = kpi_y + 70
+        bottom = panel.bottom - 54
+        draw_text(surf, f"已有殖民地  {len(self.colonies)}", FONT_MONO_S,
+                  VISUAL["accent"], x0, top)
+        draw_text(surf, "点击卡片进入详情", FONT_SMALL, TUI["subtle"],
+                  x0 + 130, top + 2)
+        area = pygame.Rect(x0, top + 22, left_w, bottom - (top + 22))
+        if not self.colonies:
+            self._draw_empty_state(surf, area, "尚未建立殖民地",
+                                   "先在右侧勘探建设地址，再决定是否殖民")
+        else:
+            card_w = (left_w - 12) // 2
+            card_h = 216
+            step = card_h + 12
+            rows = (len(self.colonies) + 1) // 2
+            scroll_max = max(0, rows * step - area.height)
+            self.colony_list_scroll_max = scroll_max
+            self.colony_list_scroll = max(0, min(scroll_max,
+                                                 getattr(self, "colony_list_scroll", 0)))
+            old_clip = surf.get_clip()
+            surf.set_clip(area)
+            for i, c in enumerate(self.colonies):
+                col = i % 2
+                row = i // 2
+                rect = pygame.Rect(x0 + col * (card_w + 12),
+                                   area.y + row * step - self.colony_list_scroll,
+                                   card_w, card_h)
+                if rect.bottom < area.y or rect.top > area.bottom:
+                    continue
+                self.colony_list_rects.append(("colony", c.uid, rect))
+                self._draw_colony_card(surf, rect, c, mouse,
+                                       idx < len(entries) and entries[idx] == ("colony", c.uid))
+            surf.set_clip(old_clip)
+
+        # ---- 右：待定建设地址 ----
+        right_w = x1 - (x0 + left_w + 12)
+        right_x = x0 + left_w + 12
+        draw_text(surf, f"待定建设地址  {len(self.sites)}", FONT_MONO_S,
+                  VISUAL["accent"], right_x, top)
+        draw_text(surf, "选择后可在卡片底部建立", FONT_SMALL, TUI["subtle"],
+                  right_x + 150, top + 2)
+        sarea = pygame.Rect(right_x, top + 22, right_w, bottom - (top + 22))
+        if not self.sites:
+            self._draw_empty_state(surf, sarea, "没有可用的建设地址",
+                                   "前往星图外围寻找新的星球")
+        else:
+            site_h = 132
+            site_step = site_h + 10
+            sscroll_max = max(0, len(self.sites) * site_step - 10 - sarea.height)
+            self.colony_site_scroll_max = sscroll_max
+            self.colony_site_scroll = max(0, min(sscroll_max,
+                                                 getattr(self, "colony_site_scroll", 0)))
+            old_clip = surf.get_clip()
+            surf.set_clip(sarea)
+            for i, site in enumerate(self.sites):
+                rect = pygame.Rect(right_x, sarea.y + i * site_step - self.colony_site_scroll,
+                                   right_w, site_h)
+                if rect.bottom < sarea.y or rect.top > sarea.bottom:
+                    continue
+                self.colony_site_rects.append(("site", site.uid, rect))
+                self._draw_site_card(surf, rect, site, mouse,
+                                     idx < len(entries) and entries[idx] == ("site", site.uid))
+            surf.set_clip(old_clip)
+
+        pygame.draw.line(surf, TUI["line"], (x0, panel.bottom - 44),
+                         (x1, panel.bottom - 44), 1)
+        draw_text(surf, "↑↓ 选择   Enter 查看 / 建立   滚轮 滚动   "
+                        "点击殖民地卡片进入详情   C/ESC 关闭",
+                  FONT_MONO_S, TUI["subtle"], panel.centerx, panel.bottom - 32,
+                  center=True)
+
+    def _draw_colony_card(self, surf, rect, c, mouse, selected):
+        hover = rect.collidepoint(mouse)
+        if hover:
+            self.ui_hover(("colony_row", c.uid))
+        if selected:
+            pygame.draw.rect(surf, TUI["selected"], rect)
+            pygame.draw.rect(surf, VISUAL["accent"], rect, 2)
+            pygame.draw.rect(surf, VISUAL["accent"], (rect.x, rect.y, 3, rect.height))
+        elif hover:
+            pygame.draw.rect(surf, TUI["panel_hi"], rect)
+            pygame.draw.rect(surf, VISUAL["accent"], (rect.x, rect.y, 3, rect.height))
+            pygame.draw.rect(surf, TUI["line"], rect, 1)
+        else:
+            pygame.draw.rect(surf, TUI["panel"], rect)
+            pygame.draw.rect(surf, TUI["line"], rect, 1)
+        status, scol = self._colony_status(c)
+        pygame.draw.rect(surf, scol, (rect.x, rect.y, 3, rect.height))
+        draw_text(surf, ui_fit_text(FONT_M, c.name, rect.width - 190),
+                  FONT_M, VISUAL["text"], rect.x + 14, rect.y + 12)
+        draw_text(surf, f"Lv{c.dev} {c.level_spec['name']}", FONT_MONO_S,
+                  TUI["inactive"], rect.x + 14, rect.y + 38)
+        chip_w = ui_text_w(FONT_MONO_S, status) + 16
+        self._draw_status_chip(surf, rect.right - 14 - chip_w, rect.y + 12,
+                               status, scol)
+        pygame.draw.line(surf, TUI["line"], (rect.x + 14, rect.y + 58),
+                         (rect.right - 14, rect.y + 58), 1)
+
+        cap = self.colony_pop_cap(c)
+        growth = self.colony_pop_growth(c)[0] * 30.0
+        draw_text(surf, "人口", FONT_SMALL, TUI["subtle"], rect.x + 14, rect.y + 66)
+        ui_text_right(surf, f"{c.pop:.0f} / {cap:.0f}", FONT_MONO_S,
+                      VISUAL["text"], rect.right - 14, rect.y + 64)
+        bar_w = rect.width - 28
+        ratio = clamp(c.pop / max(1.0, cap))
+        pygame.draw.rect(surf, TUI["line"], (rect.x + 14, rect.y + 82, bar_w, 4))
+        pygame.draw.rect(surf, VISUAL["green"] if growth >= 0 else VISUAL["orange"],
+                         (rect.x + 14, rect.y + 82, int(bar_w * ratio), 4))
+        draw_text(surf, f"增长 {growth:+.1f} /30s", FONT_SMALL,
+                  TUI["subtle"], rect.x + 14, rect.y + 90)
+
+        inc = self.colony_income(c)
+        draw_text(surf, f"产出 {inc:+.0f} G / 30s", FONT_MONO_S,
+                  VISUAL["gold"], rect.x + 14, rect.y + 108)
+        hp_ratio = clamp(c.hp / max(1.0, c.max_hp))
+        ui_text_right(surf, f"结构 {c.hp:.0f} / {c.max_hp:.0f}", FONT_MONO_S,
+                      VISUAL["red"] if hp_ratio < 0.6 else TUI["inactive"],
+                      rect.right - 14, rect.y + 108)
+        pygame.draw.rect(surf, TUI["line"], (rect.x + 14, rect.y + 126, bar_w, 4))
+        pygame.draw.rect(surf, VISUAL["red"] if hp_ratio < 0.6 else VISUAL["accent"],
+                         (rect.x + 14, rect.y + 126, int(bar_w * hp_ratio), 4))
+        self._draw_trait_chips(surf, c, rect.x + 14, rect.y + 138,
+                               FONT_SMALL, 3, rect.width - 28)
+
+        note = ""
+        note_col = TUI["subtle"]
+        warns = self.colony_warnings(c)
+        if c.governor:
+            note = "总督：" + AI_CORE_CFG[c.governor]["name"]
+            note_col = VISUAL["green"]
+        elif warns:
+            note = warns[0][0]
+            note_col = warns[0][1]
+        if note:
+            draw_text(surf, ui_fit_text(FONT_SMALL, note, rect.width - 120),
+                      FONT_SMALL, note_col, rect.x + 14, rect.y + 164)
+        btn = pygame.Rect(rect.right - 14 - 84, rect.bottom - 38, 84, 24)
+        self._draw_button(surf, btn, "进入 ▸", True, primary=False)
+
+    def _draw_site_card(self, surf, rect, site, mouse, selected):
+        hover = rect.collidepoint(mouse)
+        if hover:
+            self.ui_hover(("site_row", site.uid))
+        if selected:
+            pygame.draw.rect(surf, TUI["selected"], rect)
+            pygame.draw.rect(surf, VISUAL["accent"], rect, 2)
+            pygame.draw.rect(surf, VISUAL["accent"], (rect.x, rect.y, 3, rect.height))
+        elif hover:
+            pygame.draw.rect(surf, TUI["panel_hi"], rect)
+            pygame.draw.rect(surf, TUI["line"], rect, 1)
+        else:
+            pygame.draw.rect(surf, TUI["panel"], rect)
+            pygame.draw.rect(surf, TUI["line"], rect, 1)
+        s_col = VISUAL["green"] if site.surveyed else TUI["subtle"]
+        pygame.draw.rect(surf, s_col, (rect.x, rect.y, 3, rect.height))
+        draw_text(surf, ui_fit_text(FONT_M, site.name, rect.width - 100),
+                  FONT_M, VISUAL["text"], rect.x + 14, rect.y + 12)
+        dist = site.pos.distance_to(self.player.pos)
+        ui_text_right(surf, f"{dist:.0f} m", FONT_MONO_S, TUI["subtle"],
+                      rect.right - 14, rect.y + 14)
+        if site.surveyed:
+            draw_text(surf, "已勘探", FONT_MONO_S, VISUAL["green"],
+                      rect.x + 14, rect.y + 40)
+            self._draw_trait_chips(surf, site, rect.x + 70, rect.y + 38,
+                                   FONT_SMALL, 3, rect.width - 90)
+            can_dist = dist <= COLONY_SITE_CFG["found_range"]
+            can_gold = self.player.gold >= COLONY_SITE_CFG["found_cost"]
+            if selected:
+                can = can_dist and can_gold
+                btn = pygame.Rect(rect.x + 14, rect.bottom - 34, rect.width - 28, 24)
+                self.colony_found_rect = btn
+                if not can_dist:
+                    label = "需抵近建设地址后才能建立"
+                elif not can_gold:
+                    label = f"金币不足 · 需要 {COLONY_SITE_CFG['found_cost']} G"
+                else:
+                    label = f"建立殖民地  {COLONY_SITE_CFG['found_cost']} G"
+                self._draw_button(surf, btn, label, can, primary=True)
+            else:
+                draw_text(surf, "已勘探 · 点击选择后可建立", FONT_SMALL,
+                          TUI["subtle"], rect.x + 14, rect.bottom - 28)
+        else:
+            draw_text(surf, "未勘探 · 特性未知", FONT_MONO_S, TUI["subtle"],
+                      rect.x + 14, rect.y + 40)
+            if site.survey_progress > 0.001:
+                bar = pygame.Rect(rect.x + 14, rect.y + 66, rect.width - 28, 5)
+                pygame.draw.rect(surf, TUI["line"], bar)
+                pygame.draw.rect(surf, VISUAL["accent"],
+                                 (bar.x, bar.y, int(bar.width * site.survey_progress),
+                                  bar.height))
+                draw_text(surf, f"勘探中 {int(site.survey_progress * 100)}%",
+                          FONT_SMALL, VISUAL["accent"], rect.x + 14, rect.y + 76)
+            else:
+                draw_text(surf, f"飞抵 {COLONY_SITE_CFG['survey_range']:.0f}m 内自动扫描",
+                          FONT_SMALL, TUI["subtle"], rect.x + 14, rect.y + 70)
+
+    # --------------------------------------------------------
+    #  详情页：状态头 + KPI + 三栏
+    # --------------------------------------------------------
+    def draw_colony_detail_view(self, surf, panel, mouse):
+        c = self._colony_sel_object()
+        if c is None:
+            self.colony_view = "list"
+            return
+        x0 = panel.left + 24
+        x1 = panel.right - 24
+        top = panel.top + 70
+        bottom = panel.bottom - 54
+        status, scol = self._colony_status(c)
+        self.colony_manage_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_build_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_found_rect = pygame.Rect(0, 0, 0, 0)
+
+        # ---- 状态头 ----
+        self.colony_back_rect = pygame.Rect(x0, panel.top + 10, 78, 26)
+        pygame.draw.rect(surf, TUI["panel_hi"], self.colony_back_rect)
+        pygame.draw.rect(surf, TUI["line"], self.colony_back_rect, 1)
+        draw_text(surf, "◀ 列表", FONT_S, TUI["inactive"],
+                  self.colony_back_rect.centerx, self.colony_back_rect.centery,
+                  center=True)
+        name_x = x0 + 92
+        draw_text(surf, c.name, FONT_MONO_L, VISUAL["accent"],
+                  name_x, panel.top + 6)
+        name_w = ui_text_w(FONT_MONO_L, c.name)
+        lv_txt = f"Lv{c.dev} {c.level_spec['name']}"
+        lv_x = name_x + name_w + 12
+        draw_text(surf, lv_txt, FONT_MONO_S, TUI["inactive"], lv_x, panel.top + 14)
+        chip_x = lv_x + ui_text_w(FONT_MONO_S, lv_txt) + 12
+        self._draw_status_chip(surf, chip_x, panel.top + 10, status, scol)
+        self._draw_trait_chips(surf, c, x0, panel.top + 40, FONT_SMALL, 4, 520)
+        warns = self.colony_warnings(c)
+        wx = x0 + 616
+        for label, col in warns[:2]:
+            label = ui_fit_text(FONT_SMALL, label, 130)
+            chip = self._draw_status_chip(surf, wx, panel.top + 40, label, col,
+                                          FONT_SMALL, 20)
+            wx = chip.right + 8
+
+        dev_rect = pygame.Rect(x1 - 52 - 196, panel.top + 10, 196, 26)
+        self.colony_dev_rect = dev_rect
+        cost = self.colony_upgrade_cost(c)
+        if c.hp <= 0:
+            label = "重建殖民地 2000 G"
+        elif cost is None:
+            label = "开发程度已满"
+        else:
+            label = f"升级开发程度  {cost} G"
+        can_dev = (cost is not None and self.player.gold >= cost) or c.hp <= 0
+        self._draw_button(surf, dev_rect, label, can_dev, primary=True)
+        self._draw_level_pips(surf, dev_rect.x, panel.top + 44, c.dev, 5,
+                              VISUAL["accent"], 17, 4, 3)
+        dev_txt = (f"开发 {c.dev}/{len(COLONY_CFG['levels'])} · "
+                   f"设施 {c.built_count()}/{c.facility_cap()}")
+        ui_text_right(surf, dev_txt, FONT_SMALL, TUI["subtle"], x1 - 52,
+                      panel.top + 50)
+
+        # ---- KPI ----
+        parts = self.colony_income_parts(c)
+        cap = self.colony_pop_cap(c)
+        growth = self.colony_pop_growth(c)[0] * 30.0
+        d = self.colony_defense_summary(c)
+        stopped = [COLONY_CFG["facilities"].get(fid, {}).get("name", fid)
+                   for fid, st in c.production.items() if st.get("ratio", 1.0) < 0.99]
+        kpi_y = top - 68
+        gap = 12
+        card_w = (x1 - x0 - gap * 3) // 4
+        self._draw_kpi_card(
+            surf, pygame.Rect(x0, kpi_y, card_w, 58), "人口",
+            f"{c.pop:.0f} / {cap:.0f}", f"增长 {growth:+.1f} /30s",
+            warn=VISUAL["red"] if c.famine else (VISUAL["orange"] if growth < 0 else None))
+        self._draw_kpi_card(
+            surf, pygame.Rect(x0 + card_w + gap, kpi_y, card_w, 58), "净产出",
+            f"{parts['total']:+.0f} G",
+            f"设施 {parts['facility']:.0f} · 人口 {parts['pop']:.0f} · 贸易 {parts['trade']:.0f}",
+            accent=VISUAL["gold"], warn=VISUAL["orange"] if stopped else None)
+        self._draw_kpi_card(
+            surf, pygame.Rect(x0 + (card_w + gap) * 2, kpi_y, card_w, 58), "流通",
+            f"{c.accessibility:.2f}", f"链路 {len(c.links)} · 贸易 {parts['trade']:.0f} G/30s",
+            accent=VISUAL["accent"])
+        self._draw_kpi_card(
+            surf, pygame.Rect(x0 + (card_w + gap) * 3, kpi_y, card_w, 58), "结构",
+            f"{c.hp:.0f} / {c.max_hp:.0f}",
+            f"护盾 {c.shield:.0f}/{c.max_shield:.0f} · 炮台 {d['turrets']}",
+            warn=VISUAL["red"] if c.hp < c.max_hp * 0.6 else
+            (VISUAL["orange"] if c.alert > 0 else None))
+
+        # ---- 三栏 ----
+        left = pygame.Rect(x0, top, 348, bottom - top)
+        mid = pygame.Rect(left.right + 14, top, 300, bottom - top)
+        right = pygame.Rect(mid.right + 14, top, x1 - (mid.right + 14), bottom - top)
+        self._draw_facility_list(surf, left, c, mouse)
+        self._draw_colony_stock_panel(surf, pygame.Rect(mid.x, mid.y, mid.width, 130), c)
+        self._draw_colony_income_panel(surf, pygame.Rect(mid.x, mid.y + 140,
+                                                         mid.width, 96), c, parts)
+        self._draw_colony_link_panel(surf, pygame.Rect(mid.x, mid.y + 246,
+                                                       mid.width, 122), c, d)
+        self._draw_colony_trait_panel(surf, pygame.Rect(mid.x, mid.y + 378,
+                                                        mid.width, bottom - (mid.y + 378)), c)
+        self._draw_colony_facility_detail(surf, right, c, mouse)
+
+        pygame.draw.line(surf, TUI["line"], (x0, panel.bottom - 44),
+                         (x1, panel.bottom - 44), 1)
+        draw_text(surf, "↑↓ 选择   Enter 建造 / 升级   R 升级开发   "
+                        "右键或“管理”安装核心 / 物品   ESC 返回列表   C 关闭",
+                  FONT_MONO_S, TUI["subtle"], panel.centerx, panel.bottom - 32,
+                  center=True)
+
+    def _draw_facility_list(self, surf, rect, c, mouse):
+        draw_text(surf, "设施", FONT_MONO_S, VISUAL["accent"], rect.x, rect.y)
+        ui_text_right(surf, f"{c.built_count()} / {c.facility_cap()}",
+                      FONT_MONO_S, TUI["inactive"], rect.right, rect.y)
+        draw_text(surf, "右键 / 管理 安装核心", FONT_SMALL, TUI["subtle"],
+                  rect.x + 52, rect.y + 2)
+        y = rect.y + 22
+        row_h = 44
+        self.colony_rects = []
+        for fid, spec in COLONY_CFG["facilities"].items():
+            lv = c.facilities.get(fid, 0)
+            r = pygame.Rect(rect.x, y, rect.width, row_h - 4)
+            self.colony_rects.append((fid, r))
+            sel = (getattr(self, "colony_sel", None) == fid)
+            hov = r.collidepoint(mouse)
+            if hov:
+                self.ui_hover(("colony_fac", fid))
+            if sel:
+                pygame.draw.rect(surf, TUI["selected"], r)
+                pygame.draw.rect(surf, VISUAL["accent"], r, 1)
+                pygame.draw.rect(surf, VISUAL["accent"], (r.x, r.y, 3, r.height))
+            elif hov:
+                pygame.draw.rect(surf, TUI["panel_hi"], r)
+                pygame.draw.rect(surf, TUI["line"], r, 1)
+            else:
+                pygame.draw.rect(surf, (19, 24, 32), r)
+                pygame.draw.line(surf, TUI["line"], (r.x + 8, r.bottom),
+                                 (r.right - 8, r.bottom), 1)
+            icon = self.colony_blueprint_icon(fid, 26, max(1, lv))
+            if icon is not None:
+                if lv <= 0:
+                    icon = icon.copy()
+                    icon.set_alpha(84)
+                surf.blit(icon, (r.x + 8, r.y + 7))
+            lv_names = spec.get("levels") or [spec["name"]]
+            nm = lv_names[min(max(0, lv - 1), len(lv_names) - 1)] if lv > 0 else spec["name"]
+            draw_text(surf, ui_fit_text(FONT_S, nm, r.width - 130),
+                      FONT_S, VISUAL["text"] if lv > 0 else TUI["inactive"],
+                      r.x + 40, r.y + 3)
+            if spec.get("auto"):
+                ui_text_right(surf, f"自动 Lv{max(1, lv)}", FONT_MONO_S,
+                              VISUAL["green"], r.right - 8, r.y + 5)
+            else:
+                ui_text_right(surf, f"Lv {lv}/{spec['max']}", FONT_MONO_S,
+                              VISUAL["green"] if lv > 0 else TUI["subtle"],
+                              r.right - 8, r.y + 5)
+                self._draw_level_pips(surf, r.right - 58, r.y + 9, lv,
+                                      spec["max"], VISUAL["green"], 9, 3, 2)
+            summary, scol2 = self._facility_summary(c, fid, lv)
+            draw_text(surf, ui_fit_text(FONT_SMALL, summary, r.width - 52),
+                      FONT_SMALL, scol2, r.x + 40, r.y + 22)
+            y += row_h
+
+    def _facility_summary(self, c, fid, lv):
+        spec = COLONY_CFG["facilities"].get(fid, {})
+        if lv <= 0:
+            return f"未建造 · {self.facility_cost(fid, c)} G", TUI["subtle"]
+        if fid == "population":
+            cap = self.colony_pop_cap(c)
+            growth = self.colony_pop_growth(c)[0] * 30.0
+            return f"人口 {c.pop:.0f}/{cap:.0f} · 增长 {growth:+.1f}/30s", TUI["inactive"]
+        recipe = spec.get("production") or {}
+        st = c.production.get(fid)
+        stopped = st is not None and st.get("ratio", 1.0) < 0.99
+        if recipe:
+            outs = []
+            for rid, q in recipe.get("out", {}).items():
+                outs.append(f"{COLONY_RES_CFG[rid]['name']} "
+                            f"+{q * lv * c.trait_out(fid, rid):.0f}")
+            txt = "、".join(outs) + " /30s"
+            if stopped:
+                return "缺料 · " + txt, VISUAL["orange"]
+            if st is None:
+                return "待首轮结算 · " + txt, TUI["subtle"]
+            return txt, VISUAL["green"]
+        if fid == "station":
+            d = self.colony_defense_summary(c)
+            return f"炮台 {d['turrets']} · 主炮 {d['main_guns']}", TUI["inactive"]
+        if fid == "patrol":
+            return f"巡逻上限 {self.ally_cap(c)} · 完备度 " \
+                   f"{self.colony_industry_completeness(c):.0%}", TUI["inactive"]
+        if fid == "heavy_industry":
+            return f"舰船质量 {self.colony_ship_quality(c):.2f}", TUI["inactive"]
+        inc = self._facility_income(c, fid, lv)
+        if spec.get("income"):
+            return f"收入 +{inc:.0f} G/30s", VISUAL["gold"]
+        return spec.get("desc", ""), TUI["subtle"]
+
+    def _facility_rows(self, c, fid, lv):
+        spec = COLONY_CFG["facilities"].get(fid, {})
+        rows = []
+        if lv <= 0:
+            rows.append(("状态", "尚未建造", TUI["subtle"]))
+            rows.append(("建造费用", f"{self.facility_cost(fid, c)} G", VISUAL["gold"]))
+            return rows
+        recipe = spec.get("production") or {}
+        if fid == "population":
+            cap = self.colony_pop_cap(c)
+            growth = self.colony_pop_growth(c)[0] * 30.0
+            parts = self.colony_income_parts(c)
+            rows.append(("人口", f"{c.pop:.0f} / {cap:.0f}", VISUAL["text"]))
+            rows.append(("增长", f"{growth:+.1f} / 30s",
+                         VISUAL["green"] if growth >= 0 else VISUAL["red"]))
+            rows.append(("人口产出", f"{parts['pop']:+.0f} G / 30s", VISUAL["gold"]))
+            rows.append(("居住等级", f"Lv{lv}（随人口自动）", VISUAL["green"]))
+        else:
+            if recipe:
+                ins = "、".join(f"{COLONY_RES_CFG[rid]['name']} {ui_num(q * lv)}"
+                               for rid, q in recipe.get("in", {}).items())
+                outs = "、".join(f"{COLONY_RES_CFG[rid]['name']} "
+                                f"{ui_num(q * lv * c.trait_out(fid, rid))}"
+                                for rid, q in recipe.get("out", {}).items())
+                if ins:
+                    rows.append(("消耗", ins + " / 30s", TUI["inactive"]))
+                if outs:
+                    rows.append(("产出", outs + " / 30s", VISUAL["green"]))
+                st = c.production.get(fid)
+                if st is None:
+                    rows.append(("状态", "首轮 30s 后结算", TUI["subtle"]))
+                elif st.get("ratio", 1.0) < 0.99:
+                    miss = "、".join(COLONY_RES_CFG[r]["name"]
+                                    for r in st.get("missing", [])) or "原料"
+                    rows.append(("状态", f"缺料停产 · 缺 {miss}", VISUAL["orange"]))
+                else:
+                    rows.append(("状态", "运转正常 · 原料充足", VISUAL["green"]))
+            inc = self._facility_income(c, fid, lv)
+            if spec.get("income"):
+                rows.append(("收入", f"+{inc:.1f} G / 30s", VISUAL["gold"]))
+            if spec.get("hp_regen"):
+                rows.append(("舰体恢复", f"+{spec['hp_regen'] * lv:.1f} / s",
+                             VISUAL["green"]))
+            if spec.get("radar"):
+                rows.append(("侦测范围", f"+{spec['radar'] * lv:.0f}", VISUAL["green"]))
+            if spec.get("defense"):
+                rows.append(("防御火力", f"{spec['defense'] * lv:.0f}", VISUAL["green"]))
+            if fid == "station":
+                d = self.colony_defense_summary(c)
+                slv = max(0, min(3, lv))
+                sc = COLONY_CFG["station_cfg"]
+                rows.append(("炮台 / 主炮", f"{d['turrets']} / {d['main_guns']}",
+                             VISUAL["green"]))
+                rows.append(("护盾 / 装甲", f"{sc['shield'][slv]:.0f} / "
+                                            f"{sc['armor'][slv]:.0f}", VISUAL["green"]))
+            if fid == "patrol":
+                rows.append(("巡逻上限", f"{self.ally_cap(c)}", VISUAL["green"]))
+                rows.append(("工业完备度",
+                             f"{self.colony_industry_completeness(c):.0%}",
+                             TUI["inactive"]))
+            if fid == "heavy_industry":
+                rows.append(("舰船质量", f"{self.colony_ship_quality(c):.2f}",
+                             TUI["inactive"]))
+        item_id = c.items.get(fid)
+        if item_id:
+            rows.append(("物品", COLONY_ITEM_CFG[item_id]["name"], VISUAL["accent"]))
+        admin_id = (c.admins or {}).get(fid)
+        if admin_id:
+            rows.append(("管理员", AI_CORE_CFG[admin_id]["name"], VISUAL["green"]))
+        return rows[:6]
+
+    def _draw_colony_stock_panel(self, surf, rect, c):
+        pygame.draw.rect(surf, TUI["panel"], rect)
+        pygame.draw.rect(surf, TUI["line"], rect, 1)
+        draw_text(surf, "库存", FONT_MONO_S, VISUAL["accent"], rect.x + 10, rect.y + 6)
+        ui_text_right(surf, f"上限 {COLONY_CFG['stock_cap']:.0f}", FONT_SMALL,
+                      TUI["subtle"], rect.right - 10, rect.y + 7)
+        cell_w = 92
+        cell_h = 44
+        for i, rid in enumerate(COLONY_RES_ORDER):
+            col = i % 3
+            row = i // 3
+            cell = pygame.Rect(rect.x + 8 + col * (cell_w + 4),
+                               rect.y + 26 + row * (cell_h + 4), cell_w, cell_h)
+            pygame.draw.rect(surf, TUI["panel_hi"], cell)
+            pygame.draw.rect(surf, TUI["line"], cell, 1)
+            spec = COLONY_RES_CFG[rid]
+            icon = self.res_icon(rid, 14)
+            if icon is not None:
+                surf.blit(icon, (cell.x + 6, cell.y + 6))
+                tx = cell.x + 24
+            else:
+                pygame.draw.rect(surf, spec["color"], (cell.x + 7, cell.y + 9, 6, 6))
+                tx = cell.x + 18
+            draw_text(surf, spec["name"], FONT_SMALL, TUI["subtle"], tx, cell.y + 4)
+            val = c.stock.get(rid, 0.0)
+            col_v = VISUAL["red"] if (rid == "food" and c.famine) else \
+                (VISUAL["orange"] if (rid == "goods" and c.unrest) else VISUAL["text"])
+            draw_text(surf, f"{val:.0f}", FONT_MONO_S, col_v, cell.x + 7, cell.y + 20)
+            ratio = clamp(val / max(1.0, COLONY_CFG["stock_cap"]))
+            pygame.draw.rect(surf, TUI["line"], (cell.x + 7, cell.y + 36,
+                                                 cell_w - 14, 3))
+            pygame.draw.rect(surf, spec["color"], (cell.x + 7, cell.y + 36,
+                                                   int((cell_w - 14) * ratio), 3))
+
+    def _draw_colony_income_panel(self, surf, rect, c, parts):
+        pygame.draw.rect(surf, TUI["panel"], rect)
+        pygame.draw.rect(surf, TUI["line"], rect, 1)
+        draw_text(surf, "产出构成", FONT_MONO_S, VISUAL["accent"], rect.x + 10, rect.y + 6)
+        ui_text_right(surf, "/ 30s", FONT_SMALL, TUI["subtle"],
+                      rect.right - 10, rect.y + 7)
+        rows = [("设施", parts["facility"], VISUAL["text"]),
+                ("人口", parts["pop"], VISUAL["text"]),
+                ("贸易", parts["trade"], VISUAL["text"])]
+        yy = rect.y + 26
+        for label, val, col in rows:
+            draw_text(surf, label, FONT_SMALL, TUI["subtle"], rect.x + 10, yy)
+            ui_text_right(surf, f"{val:+.0f} G", FONT_MONO_S, col,
+                          rect.right - 10, yy)
+            yy += 18
+        pygame.draw.line(surf, TUI["line"], (rect.x + 10, rect.y + 78),
+                         (rect.right - 10, rect.y + 78), 1)
+        draw_text(surf, "合计", FONT_MONO_S, TUI["inactive"], rect.x + 10, rect.y + 82)
+        ui_text_right(surf, f"{parts['total']:+.0f} G", FONT_MONO_S, VISUAL["gold"],
+                      rect.right - 10, rect.y + 82)
+
+    def _draw_colony_link_panel(self, surf, rect, c, d):
+        pygame.draw.rect(surf, TUI["panel"], rect)
+        pygame.draw.rect(surf, TUI["line"], rect, 1)
+        draw_text(surf, "交通与防御", FONT_MONO_S, VISUAL["accent"],
+                  rect.x + 10, rect.y + 6)
+        ui_text_right(surf, f"链路 {len(c.links)}", FONT_SMALL, TUI["subtle"],
+                      rect.right - 10, rect.y + 7)
+        rows = self.colony_link_rows(c)
+        yy = rect.y + 26
+        if not rows:
+            draw_text(surf, "无链路 · 飞抵范围内自动铺设公路", FONT_SMALL,
+                      TUI["subtle"], rect.x + 10, yy)
+        else:
+            for row in rows[:3]:
+                pygame.draw.rect(surf, row["color"], (rect.x + 11, yy + 4, 6, 6))
+                txt = f"{row['kind']} → {row['name']}"
+                draw_text(surf, ui_fit_text(FONT_SMALL, txt, rect.width - 120),
+                          FONT_SMALL, TUI["inactive"], rect.x + 24, yy)
+                ui_text_right(surf, f"{row['flow']:.2f}", FONT_MONO_S,
+                              VISUAL["text"], rect.right - 10, yy)
+                yy += 18
+            if len(rows) > 3:
+                draw_text(surf, f"+{len(rows) - 3} 条其他链路", FONT_SMALL,
+                          TUI["subtle"], rect.x + 24, yy)
+        pygame.draw.line(surf, TUI["line"], (rect.x + 10, rect.bottom - 38),
+                         (rect.right - 10, rect.bottom - 38), 1)
+        if d["station_lv"] > 0:
+            txt = (f"炮台 {d['turrets']} · 主炮 {d['main_guns']} · "
+                   f"护盾 {d['shield']:.0f}/{d['max_shield']:.0f}")
+        else:
+            txt = "无空间站 · 未部署防御炮台"
+        draw_text(surf, ui_fit_text(FONT_SMALL, txt, rect.width - 20),
+                  FONT_SMALL, TUI["inactive"], rect.x + 10, rect.bottom - 32)
+        draw_text(surf, f"巡逻上限 {d['patrol_cap']}", FONT_SMALL,
+                  TUI["subtle"], rect.x + 10, rect.bottom - 16)
+
+    def _draw_colony_trait_panel(self, surf, rect, c):
+        pygame.draw.rect(surf, TUI["panel"], rect)
+        pygame.draw.rect(surf, TUI["line"], rect, 1)
+        draw_text(surf, "星球特性", FONT_MONO_S, VISUAL["accent"],
+                  rect.x + 10, rect.y + 6)
+        ui_text_right(surf, f"{len(c.traits)} 项", FONT_SMALL, TUI["subtle"],
+                      rect.right - 10, rect.y + 7)
+        specs = c.trait_specs()
+        if not specs:
+            draw_text(surf, "无特性", FONT_SMALL, TUI["subtle"],
+                      rect.x + 10, rect.y + 26)
+            return
+        yy = rect.y + 26
+        for _, spec in specs[:4]:
+            col = VISUAL["green"] if spec.get("good") else VISUAL["red"]
+            pygame.draw.rect(surf, col, (rect.x + 11, yy + 4, 5, 5))
+            draw_text(surf, ui_fit_text(FONT_SMALL, spec["name"], 80),
+                      FONT_SMALL, col, rect.x + 22, yy)
+            eff = self._trait_effect_text(spec)
+            draw_text(surf, ui_fit_text(FONT_SMALL, eff, rect.width - 110),
+                      FONT_SMALL, TUI["inactive"], rect.x + 100, yy)
+            yy += 17
+        if len(specs) > 4:
+            draw_text(surf, f"+{len(specs) - 4} 项未显示", FONT_SMALL,
+                      TUI["subtle"], rect.x + 22, yy)
+
+    def _draw_colony_facility_detail(self, surf, rect, c, mouse):
+        pygame.draw.rect(surf, TUI["panel"], rect)
+        pygame.draw.rect(surf, TUI["line"], rect, 1)
+        fid = getattr(self, "colony_sel", None)
+        if fid not in COLONY_CFG["facilities"]:
+            self._draw_empty_state(surf, rect, "选择左侧设施查看详情",
+                                   "设施的产出、消耗与安装物会显示在这里")
+            return
+        spec = COLONY_CFG["facilities"][fid]
+        lv = c.facilities.get(fid, 0)
+        img = pygame.Rect(rect.centerx - 84, rect.y + 12, 168, 120)
+        self._draw_blueprint_frame(surf, img, fid, lv, lv > 0)
+        lv_names = spec.get("levels") or [spec["name"]]
+        nm = lv_names[min(max(0, lv - 1), len(lv_names) - 1)] if lv > 0 else spec["name"]
+        draw_text(surf, nm, FONT_M, VISUAL["text"], rect.centerx, rect.y + 148,
+                  center=True)
+        level_txt = (f"自动等级 {max(1, lv)}（随人口）" if spec.get("auto")
+                     else f"等级 {lv} / {spec['max']}")
+        tw = ui_text_w(FONT_MONO_S, level_txt)
+        lx = rect.centerx - (31 + 8 + tw) // 2
+        self._draw_level_pips(surf, lx, rect.y + 168, lv, 3, VISUAL["green"], 9, 3, 2)
+        draw_text(surf, level_txt, FONT_MONO_S, VISUAL["green"],
+                  lx + 39, rect.y + 162)
+
+        desc = spec.get("desc", "")
+        yy = rect.y + 184
+        for line in wrap_text_px(desc, FONT_SMALL, rect.width - 36)[:2]:
+            draw_text(surf, line, FONT_SMALL, TUI["inactive"], rect.x + 18, yy)
+            yy += 15
+
+        rows = self._facility_rows(c, fid, lv)
+        yy = rect.y + 216
+        for label, value, col in rows:
+            draw_text(surf, label, FONT_SMALL, TUI["subtle"], rect.x + 18, yy)
+            ui_text_right(surf, ui_fit_text(FONT_MONO_S, value, rect.width - 150),
+                          FONT_MONO_S, col, rect.right - 18, yy - 1)
+            yy += 20
+
+        recipe = spec.get("production") or {}
+        if recipe and lv > 0:
+            self._draw_recipe_icons(surf, recipe, rect.centerx, rect.y + 340)
+        status_txt = ""
+        status_col = TUI["inactive"]
+        if lv <= 0:
+            status_txt = "尚未建造 · 建造后开始生产"
+            status_col = TUI["subtle"]
+        elif spec.get("auto"):
+            status_txt = "随人口自动升级 · 无需建造"
+            status_col = VISUAL["green"]
+        elif recipe:
+            st = c.production.get(fid)
+            if st is None:
+                status_txt = "首轮结算：30 秒后开始生产"
+                status_col = TUI["subtle"]
+            elif st.get("ratio", 1.0) < 0.99:
+                miss = "、".join(COLONY_RES_CFG[r]["name"]
+                                for r in st.get("missing", [])) or "原料"
+                status_txt = f"缺料：{miss} · 开工率 {st.get('ratio', 0) * 100:.0f}%"
+                status_col = VISUAL["orange"]
+            else:
+                status_txt = "原料充足 · 运转正常"
+                status_col = VISUAL["green"]
+        else:
+            status_txt = "持续加成 · 无需原料"
+            status_col = VISUAL["green"]
+        if status_txt:
+            draw_text(surf, ui_fit_text(FONT_SMALL, status_txt, rect.width - 36),
+                      FONT_SMALL, status_col, rect.x + 18, rect.y + 360)
+
+        by = rect.bottom - 40
+        main = pygame.Rect(rect.x + 12, by, 276, 30)
+        manage = pygame.Rect(rect.right - 124, by, 112, 30)
+        self.colony_build_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_manage_rect = pygame.Rect(0, 0, 0, 0)
+        if spec.get("auto"):
+            self._draw_button(surf, main, "随人口自动升级", False, primary=False)
+        elif lv >= spec["max"]:
+            self._draw_button(surf, main, "已满级", False, primary=False)
+        else:
+            bc = self.facility_cost(fid, c)
+            can = self.player.gold >= bc
+            if lv == 0:
+                label = f"建造  {bc} G"
+            else:
+                label = f"升级  {bc} G"
+            if not can:
+                label = f"金币不足 · 需要 {bc} G"
+            self.colony_build_rect = main
+            self._draw_button(surf, main, label, can, primary=True)
+        if lv > 0:
+            self.colony_manage_rect = manage
+            self._draw_button(surf, manage, "管理 ▾", True, primary=False)
+        else:
+            self._draw_button(surf, manage, "管理 ▾", False, primary=False)
+
+    # --------------------------------------------------------
+    #  交互：列表 / 详情 / 滚轮 / 管理按钮
+    # --------------------------------------------------------
+    def _handle_colony_event(self, event):
+        if self.colony_menu is not None:
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                self.colony_menu = None
+                return True
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                for action, payload, rect, enabled in getattr(self, "colony_menu_rects", []):
+                    if rect.collidepoint(event.pos):
+                        if enabled and action:
+                            self._colony_menu_run(action, payload)
+                        else:
+                            self.play_ui("UI/ui_static01.ogg", 0.5, 0.1)
+                        return True
+                self.colony_menu = None
+                return True
+            return True
+
+        if event.type == pygame.MOUSEWHEEL:
+            wy = int(getattr(event, "y", 0) or 0)
+            if wy:
+                if self.colony_view == "list":
+                    mx = pygame.mouse.get_pos()[0]
+                    if mx < 800:
+                        self.colony_list_scroll = max(
+                            0, min(getattr(self, "colony_list_scroll_max", 0),
+                                   getattr(self, "colony_list_scroll", 0) - wy * 56))
+                    else:
+                        self.colony_site_scroll = max(
+                            0, min(getattr(self, "colony_site_scroll_max", 0),
+                                   getattr(self, "colony_site_scroll", 0) - wy * 56))
+                else:
+                    fids = list(COLONY_CFG["facilities"].keys())
+                    if self.colony_sel not in fids:
+                        self.colony_sel = fids[0]
+                    else:
+                        step = -1 if wy > 0 else 1
+                        self.colony_sel = fids[max(
+                            0, min(len(fids) - 1, fids.index(self.colony_sel) + step))]
+            return True
+
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_c:
+                self.close_colony(); return True
+            if self.colony_view == "list":
+                entries = self.colony_list_entries()
+                if event.key == pygame.K_ESCAPE:
+                    self.close_colony()
+                elif event.key in (pygame.K_UP, pygame.K_w):
+                    if entries:
+                        self.colony_index = max(0, min(len(entries) - 1,
+                                                       getattr(self, "colony_index", 0) - 1))
+                elif event.key in (pygame.K_DOWN, pygame.K_s):
+                    if entries:
+                        self.colony_index = max(0, min(len(entries) - 1,
+                                                       getattr(self, "colony_index", 0) + 1))
+                elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    self._activate_colony_entry()
+                return True
+            if event.key == pygame.K_ESCAPE:
+                self.colony_view = "list"
+                self.colony_menu = None
+            elif event.key in (pygame.K_UP, pygame.K_w):
+                fids = list(COLONY_CFG["facilities"].keys())
+                if self.colony_sel not in fids:
+                    self.colony_sel = fids[0]
+                else:
+                    self.colony_sel = fids[max(0, fids.index(self.colony_sel) - 1)]
+            elif event.key in (pygame.K_DOWN, pygame.K_s):
+                fids = list(COLONY_CFG["facilities"].keys())
+                if self.colony_sel not in fids:
+                    self.colony_sel = fids[0]
+                else:
+                    self.colony_sel = fids[min(len(fids) - 1,
+                                               fids.index(self.colony_sel) + 1)]
+            elif event.key == pygame.K_r:
+                self.upgrade_colony(self._colony_sel_object())
+            elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                self.build_facility(self.colony_sel, self._colony_sel_object())
+            return True
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self.colony_close_rect.collidepoint(event.pos):
+                self.close_colony(); return True
+            if self.colony_view == "list":
+                if self.colony_found_rect.collidepoint(event.pos):
+                    entries = self.colony_list_entries()
+                    if entries:
+                        idx = max(0, min(len(entries) - 1,
+                                         getattr(self, "colony_index", 0)))
+                        kind, uid = entries[idx]
+                        if kind == "site":
+                            self.found_colony(self.site_by_uid(uid))
+                    return True
+                for kind, uid, rect in (list(getattr(self, "colony_list_rects", []))
+                                        + list(getattr(self, "colony_site_rects", []))):
+                    if rect.collidepoint(event.pos):
+                        self.colony_index = next(
+                            (i for i, e in enumerate(self.colony_list_entries())
+                             if e[0] == kind and e[1] == uid), 0)
+                        if kind == "colony":
+                            self._colony_open_detail(self.colony_by_uid(uid))
+                        return True
+                return True
+            if self.colony_back_rect.collidepoint(event.pos):
+                self.colony_view = "list"; return True
+            if self.colony_dev_rect.collidepoint(event.pos):
+                self.upgrade_colony(self._colony_sel_object()); return True
+            if self.colony_build_rect.collidepoint(event.pos):
+                self.build_facility(self.colony_sel, self._colony_sel_object())
+                return True
+            if getattr(self, "colony_manage_rect", pygame.Rect(0, 0, 0, 0)).collidepoint(event.pos):
+                fid = self.colony_sel
+                c = self._colony_sel_object()
+                if c is not None and fid in COLONY_CFG["facilities"]:
+                    items = self._colony_menu_entries(c, fid)
+                    h = 34 + 26 * len(items) + 6
+                    self.colony_menu = {"fid": fid,
+                                        "pos": (self.colony_manage_rect.right - 336,
+                                                self.colony_manage_rect.top - h - 4),
+                                        "items": items}
+                    self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.08)
+                return True
+            for fid, rect in getattr(self, "colony_rects", []):
+                if rect.collidepoint(event.pos):
+                    self.colony_sel = fid
+                    return True
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
+            if self.colony_view != "detail":
+                return True
+            for fid, rect in getattr(self, "colony_rects", []):
+                if rect.collidepoint(event.pos):
+                    self.colony_sel = fid
+                    c = self._colony_sel_object()
+                    items = self._colony_menu_entries(c, fid)
+                    self.colony_menu = {"fid": fid, "pos": event.pos, "items": items}
+                    self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.08)
+                    return True
+            return True
+        return True

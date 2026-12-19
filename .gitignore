@@ -1,0 +1,31 @@
+# 本地依赖与临时产物
+.pylibs/
+.tmp/
+backup/
+__pycache__/
+*.pyc
+*.pyo
+tools/__pycache__/
+
+# 本地存档与运行日志
+savegame*.json
+ui_settings.json
+crash.log
+archive.json
+acl-report-*.jsonl
+
+# 备份与快照
+*.bak
+*.bak_*
+tools/_backup_*.py
+tools/_patched_preview.py
+tools/shots/
+
+# 根目录的临时预览截图
+/*.png
+
+# 编辑器 / 系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
