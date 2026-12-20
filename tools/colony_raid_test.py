@@ -15,7 +15,7 @@ from smoke_test import load_module  # noqa: E402
 
 def setup(g, mod, n_colonies, power_mult):
     g.enemies.clear()
-    g.phase = 3
+    g.phase = 4
     g.kills = 1000
     g.time = 400.0
     g.threat["level"] = 6
@@ -36,7 +36,7 @@ def setup(g, mod, n_colonies, power_mult):
 def main():
     mod = load_module()
     cases = []
-    for power_mult, expect_n, expect_targets in ((4.0, None, 2), (1.0, 6, 1)):
+    for power_mult, expect_n, expect_targets in ((4.0, 8, 2), (1.0, 4, 2)):
         g = mod.Game()
         g.start_new_game()
         g.player.pos = mod.Vector2(0, 0)
@@ -49,9 +49,9 @@ def main():
         print("[raid] power_mult=%.1f power=%.0f units=%d targets=%d" %
               (power, p, n, targets))
 
-    # P3 起两座有防御资产的殖民地会被同时多路围攻；规模随玩家战力增长
+    # P4 起两座有防御资产的殖民地会被同时多路围攻；规模随玩家战力增长
     assert cases[0][2] > 0 and cases[1][2] > 0
-    assert cases[0][3] == 2 and cases[1][3] == 2, "P3 应当多路围剿"
+    assert cases[0][3] == 2 and cases[1][3] == 2, "P4 应当多路围剿"
     assert cases[0][2] > cases[1][2], "高战力围剿规模应更大"
     # 围剿单位被击杀时会计入统计（不崩）
     g.kills = 0

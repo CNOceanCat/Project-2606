@@ -107,8 +107,10 @@ FPS = 60
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 clock = pygame.time.Clock()
 
-SAVE_FILE = "savegame_v10.json"
+SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "savegame_v10.json")
 SAVE_VERSION = 10
+# 允许自动/退出存档的游戏状态（colony / network 等界面同样保存当前世界）
+SAVEABLE_STATES = ("playing", "shop", "inventory", "refit", "colony", "network", "nuke")
 
 
 # ============================================================
@@ -442,21 +444,21 @@ BALANCE = {
     # ========================================================
     #  敌人生成 / 成长
     # ========================================================
-    "enemy_scale_per_sec": 1.0 / 150.0,        # 原 1/120，成长更快
-    "enemy_damage_scale_per_sec": 1.0 / 600.0, # 伤害成长：远慢于血量，让后期真的更危险
-    "armor_scale_per_sec": 1.0 / 900.0,        # 装甲成长：避免后期装甲被伤害曲线淹没
+    "enemy_scale_per_sec": 0.00454545,        # 难度下调：原 1/150，成长更缓
+    "enemy_damage_scale_per_sec": 0.00111111, # 难度下调：原 1/600，后期伤害成长更缓
+    "armor_scale_per_sec": 0.00083333,       # 难度下调：原 1/900，装甲成长更缓
 
     # ========================================================
     #  Boss
     # ========================================================
-    "boss_interval": 180.0,                    # 原 210 → Boss 更频繁
-    "boss_base_hp": 260.0,                     # 原 190
+    "boss_interval": 240.0,                    # 难度下调：原 180 → Boss 更稀疏
+    "boss_base_hp": 200.0,                     # 难度下调：原 260
     "boss_base_speed": 44.0,                   # 原 46
     "boss_base_radius": 38,
     "boss_base_damage": 14.0,                  # 原 15
     "boss_base_armor": 25.0,
     "boss_xp": 30,
-    "boss_shield_ratio": 0.35,                 # 原 0.28
+    "boss_shield_ratio": 0.28,                 # 难度下调：原 0.35
 
     # ========================================================
     #  分裂 / 自爆 / 词条
@@ -495,7 +497,7 @@ BALANCE = {
     #  接触 / 玩家受伤 / 吸血
     # ========================================================
     "contact_kb": 300.0,
-    "player_hurt_cd": 0.70,                    # 原 1.05 → 受伤无敌缩短
+    "player_hurt_cd": 0.95,                    # 难度下调：原 0.70 → 受伤无敌加长
     "lifesteal_boss_mult": 3.0,
     "lifesteal_boss_chance_mult": 2.0,
 
@@ -508,15 +510,15 @@ BALANCE = {
     #  S300 防空车
     # ========================================================
     "s300_search_range": 900.0,
-    "s300_search_time": 2.6,                   # 原 2.5
-    "s300_lock_time": 1.4,                     # 原 1.2
-    "s300_fire_cd_min": 6.5,                   # 原 6.0
-    "s300_fire_cd_max": 9.5,                   # 原 9.0
-    "s300_missile_dmg_mult": 1.7,              # 原 2.0
-    "s300_missile_speed": 300.0,               # 原 260 → 追得上横向机动
-    "missile_turn_rate": 2.4,                  # 原硬编码 1.6，越难甩脱
-    "missile_fuse_radius": 54.0,               # 近炸引信：擦身而过也吃伤害
-    "missile_fuse_mult": 0.55,                 # 近炸伤害 = 直击 × 0.55
+    "s300_search_time": 2.2,                   # 难度下调：原 2.6
+    "s300_lock_time": 1.2,                     # 难度下调：原 1.4
+    "s300_fire_cd_min": 8.0,                   # 难度下调：原 6.5
+    "s300_fire_cd_max": 11.5,                  # 难度下调：原 9.5
+    "s300_missile_dmg_mult": 1.3,              # 难度下调：原 1.7
+    "s300_missile_speed": 240.0,               # 难度下调：原 300 → 更容易甩脱
+    "missile_turn_rate": 1.8,                  # 难度下调：原 2.4
+    "missile_fuse_radius": 40.0,               # 难度下调：原 54 → 近炸圈缩小
+    "missile_fuse_mult": 0.35,                 # 难度下调：原 0.55
 
     # ========================================================
     #  导弹（普通 / 通用）
@@ -565,9 +567,9 @@ BALANCE = {
     # ========================================================
     #  敌人实弹武器
     # ========================================================
-    "enemy_weapon_level_time": 50.0,           # 原 65 → 武器等级成长更快
-    "enemy_weapon_chance": 0.48,               # 原 0.22 → 持枪敌人更多
-    "enemy_weapon_dual_chance": 0.45,          # 双持概率（原隐式 0.25）
+    "enemy_weapon_level_time": 70.0,           # 难度下调：原 50 → 武器等级成长更慢
+    "enemy_weapon_chance": 0.26,               # 难度下调：原 0.48 → 持枪敌人明显减少
+    "enemy_weapon_dual_chance": 0.22,          # 难度下调：原 0.45 → 双持更少
 
     # ========================================================
     #  破片（溅射）
@@ -579,28 +581,28 @@ BALANCE = {
     "frag_damage_ratio": 0.35,
 
     # ========================================================
-    #  敌人感知与数据链（难度上调）
+    #  敌人感知与数据链
     # ========================================================
-    "enemy_base_detection": 430.0,             # 原 300 → 更早发现玩家
-    "enemy_base_link_range": 240.0,            # 原 200
-    "awacs_detection": 1100.0,                 # 原 1200
-    "awacs_link_range": 700.0,                 # 原 700
-    "data_node_detection": 460.0,              # 原 400
-    "data_node_link_range": 1050.0,            # 原 900
-    "enemy_info_memory": 3.2,                  # 原 2.5 → 情报留得更久
-    "enemy_wander_speed_mult": 0.85,           # 原 0.55 → 不再慢悠悠
+    "enemy_base_detection": 320.0,             # 难度下调：原 430 → 更晚发现玩家
+    "enemy_base_link_range": 200.0,            # 难度下调：原 240
+    "awacs_detection": 1100.0,
+    "awacs_link_range": 700.0,
+    "data_node_detection": 400.0,              # 难度下调：原 460
+    "data_node_link_range": 900.0,             # 难度下调：原 1050
+    "enemy_info_memory": 2.2,                  # 难度下调：原 3.2 → 情报留得更短
+    "enemy_wander_speed_mult": 0.60,           # 难度下调：原 0.85 → 恢复慢悠悠
     "enemy_wander_reach_dist": 40.0,
-    "enemy_wander_radius": 520.0,              # 原 260 → 主动扩大搜索面
-    "enemy_wander_min": 120.0,
+    "enemy_wander_radius": 300.0,              # 难度下调：原 520 → 搜索面缩小
+    "enemy_wander_min": 90.0,                  # 难度下调：原 120
     "enemy_wander_timer_min": 2.0,
     "enemy_wander_timer_max": 4.5,
 
     # ========================================================
     #  预警机
     # ========================================================
-    "awacs_first_time": 90.0,                  # 原 90
-    "awacs_interval": 80.0,                    # 原 75
-    "awacs_max": 2,                            # 原 2
+    "awacs_first_time": 150.0,                 # 难度下调：原 90
+    "awacs_interval": 110.0,                   # 难度下调：原 80
+    "awacs_max": 2,
     "awacs_orbit_dist_min": 900.0,
     "awacs_orbit_dist_max": 1300.0,
     "awacs_orbit_speed": 0.6,
@@ -628,22 +630,22 @@ BALANCE = {
 }
 
 SPAWN = {
-    "distance_factor": 1.00,                 # 原 0.95 → 生成更近
-    "min_distance": 640.0,                   # 原 620
-    "max_enemies": 220,                      # 原 180 → 后期同屏压力更足
-    "base_interval": 5.00,                   # 开局节奏放慢
-    "interval_decay": 0.003,                 # 加速更缓
-    "min_interval": 0.85,                    # 原 1.30 → 后期刷怪上限更高
-    "batch_time_step": 180.0,                # 原 240 → 更早开始批量
-    "batch_max": 2,                          # 原 2
-    "s300_time": 70.0,                       # 原 60
-    "s300_chance": 0.05,                     # 原 0.06
-    "phalanx_time": 95.0,                    # 原 90
-    "phalanx_chance": 0.045,                  # 原 0.05
-    "medium_time": 45.0,                     # 原 40
-    "medium_roll": 0.14,                     # 原 0.15
-    "small_time": 18.0,                      # 原 15
-    "small_roll": 0.50,                      # 原 0.55
+    "distance_factor": 1.05,                 # 难度下调：原 1.00 → 生成更远
+    "min_distance": 700.0,                   # 难度下调：原 640
+    "max_enemies": 150,                      # 难度下调：原 220 → 同屏压力明显降低
+    "base_interval": 6.0,                   # 难度下调：原 5.00 → 开局更慢
+    "interval_decay": 0.002,                 # 难度下调：原 0.003
+    "min_interval": 1.4,                    # 难度下调：原 0.85 → 后期刷怪上限降低
+    "batch_time_step": 300.0,                # 难度下调：原 180 → 更晚开始批量
+    "batch_max": 2,
+    "s300_time": 90.0,                       # 难度下调：原 70
+    "s300_chance": 0.05,
+    "phalanx_time": 120.0,                   # 难度下调：原 95
+    "phalanx_chance": 0.045,
+    "medium_time": 60.0,                     # 难度下调：原 45
+    "medium_roll": 0.14,
+    "small_time": 22.0,                      # 难度下调：原 18
+    "small_roll": 0.45,                      # 难度下调：原 0.50 → 快速小怪更少
 
     # ---- 巡逻小队编成表（spawn_patrol_squad）----
     # 每项 = (权重, 解锁时间秒, 单位列表)；时间到之前不会抽到。
@@ -656,10 +658,6 @@ SPAWN = {
         (1.0, 120.0, ["s300", "normal", "normal"]),
         (0.9, 180.0, ["spg", "normal", "medium", "phalanx"]),
         (0.8, 240.0, ["medium", "medium", "normal", "artillery"]),
-        (1.0, 300.0, ["spg", "phalanx", "medium", "normal"]),
-        (0.9, 360.0, ["medium", "artillery", "s300", "normal"]),
-        (0.8, 480.0, ["spg", "spg", "medium", "phalanx"]),
-        (0.7, 600.0, ["medium", "medium", "s300", "spg"]),
     ],
     "squad_extra": 1,                        # 编队规模 = 批次 + 此值（截断单位表）
     # 队形：前后 / 横向间距、步坦协同偏移、散兵线
@@ -853,6 +851,11 @@ MISSILE_SOUNDS = {
 }
 ENERGY_SOUNDS = {
     "defense_laser": ["burst_pd_fire_01.ogg"],
+    "ir_autolance": ["ir_autolance_loop.ogg"],
+    "graviton_beam": ["graviton_beam_loop.ogg"],
+    "guardian": ["guardian_pd_fire_01.ogg"],
+    "autopulse_laser": ["autopulse_laser_fire_01.ogg"],
+    "tachyon_lance": ["tachyon_lance_fire_01.ogg"],
 }
 
 BALLISTIC_SOUNDS = {
@@ -1269,10 +1272,107 @@ WEAPON_SPEC.update({
     "swarmer":    {"type": "MISSILE", "size": 0, "op": 5,  "price": 35},
     "hydra":      {"type": "MISSILE", "size": 1, "op": 9,  "price": 85},
 })
+
+# ============================================================
+#  弹药外观 / 光束 / 导弹
+#  普通子弹保留原有几何形状（line/streak/circle/rect/diamond），
+#  只通过颜色和尺寸区分武器；只有光束与导弹使用专用样式和弹道。
+#  五项能量武器不再发射实体弹丸，而是由 Beam 实体持续照射；
+#  速子长矛是短促的紫色切割光束，其余是持续光束。
+# ============================================================
+BEAM_KINDS = {
+    "ir_autolance": {
+        "color": (255, 86, 48), "core": (255, 226, 178), "width": 3.2,
+        "mode": "continuous",
+    },
+    "graviton_beam": {
+        "color": (118, 126, 255), "core": (226, 230, 255), "width": 4.6,
+        "mode": "continuous",
+    },
+    "guardian": {
+        "color": (62, 255, 138), "core": (224, 255, 230), "width": 2.6,
+        "mode": "continuous",
+    },
+    "autopulse_laser": {
+        "color": (62, 208, 255), "core": (228, 250, 255), "width": 3.6,
+        "mode": "continuous",
+    },
+    "tachyon_lance": {
+        "color": (198, 62, 255), "core": (255, 236, 255), "width": 10.0,
+        "mode": "burst", "duration": 0.42, "sweep": 0.72,
+    },
+}
+
+# 全部武器：样式 / 主色 / 弹体(屏幕像素)尺寸
+BULLET_VISUALS = {
+    # ---- 实弹 ----
+    "lmg":                  ("tracer",       (255, 240, 130), (14, 4)),
+    "hmg":                  ("heavy_tracer", (255, 170, 70),  (18, 6)),
+    "vulcan":               ("gatling",      (255, 140, 60),  (12, 5)),
+    "assault_chaingun":     ("tracer",       (255, 96, 62),   (16, 5)),
+    "noise":                ("pulse_bolt",   (255, 112, 210), (16, 6)),
+    "arbalest":             ("bolt",         (232, 184, 112), (18, 5)),
+    "heavy_mauler":         ("heavy_shell",  (240, 150, 70),  (22, 8)),
+    "hypervelocity_driver": ("rail_slug",    (190, 240, 255), (30, 4)),
+    "gauss_cannon":         ("rail_slug",    (120, 220, 255), (38, 5)),
+    "railgun_light":        ("rail_slug",    (150, 200, 255), (30, 4)),
+    "needle_light":         ("needle",       (160, 255, 190), (10, 6)),
+    "heavy_needler":        ("needle",       (110, 220, 255), (14, 7)),
+    "storm_needler":        ("needle",       (204, 245, 255), (12, 6)),
+    "mortar_heavy":         ("mortar_shell", (200, 160, 120), (14, 14)),
+    "aa_gun":               ("flak",         (255, 210, 100), (12, 10)),
+    "ravager":              ("flak_cluster", (255, 130, 90),  (14, 12)),
+    "inferno_cannon":       ("fireball",     (255, 70, 35),   (22, 22)),
+    "mjolnir":              ("arc_shell",    (255, 230, 120), (20, 8)),
+    # ---- 能量弹丸 ----
+    "pd_laser":             ("pulse_bolt",   (110, 240, 200), (18, 5)),
+    "ion_cannon":           ("ion_orb",      (90, 170, 255),  (12, 12)),
+    "mining_blaster":       ("crystal",      (120, 255, 140), (14, 10)),
+    "gigacannon":           ("lance_bolt",   (220, 245, 255), (34, 7)),
+    "plasma_cannon":        ("plasma_orb",   (170, 100, 255), (18, 18)),
+    "thermal_pulse_cannon": ("thermal_orb",  (255, 100, 80),  (16, 16)),
+    # ---- 光束武器 ----
+    "ir_autolance":         ("beam", (255, 86, 48),   (16, 5)),
+    "graviton_beam":        ("beam", (118, 126, 255), (16, 5)),
+    "guardian":             ("beam", (62, 255, 138),  (16, 5)),
+    "autopulse_laser":      ("beam", (62, 208, 255),  (16, 5)),
+    "tachyon_lance":        ("beam", (198, 62, 255),  (16, 5)),
+    # ---- 导弹：弹体由导弹专用绘制逻辑处理 ----
+    "sabot":      ("missile", (150, 200, 255), (8, 8)),
+    "reaper":     ("missile", (255, 110, 80),  (12, 12)),
+    "hurricane":  ("missile", (255, 180, 100), (10, 10)),
+    "atropos":    ("missile", (255, 100, 70),  (10, 10)),
+    "harpoon":    ("missile", (255, 160, 110), (10, 10)),
+    "annihilator":("missile", (255, 200, 120), (8, 8)),
+    "gazer":      ("missile", (130, 200, 255), (10, 10)),
+    "dragonfire": ("missile", (255, 120, 50),  (12, 12)),
+    "salamander": ("missile", (255, 140, 90),  (8, 8)),
+    "swarmer":    ("missile", (255, 220, 140), (6, 6)),
+    "hydra":      ("missile", (255, 170, 130), (8, 8)),
+}
+
+for _wk, (_wstyle, _wcolor, _wsize) in BULLET_VISUALS.items():
+    _wcfg = WEAPON_CFG.get(_wk)
+    if _wcfg is not None:
+        # 普通子弹保留原有几何形状，只按武器区分颜色和尺寸；
+        # 只有光束和导弹需要专用样式。
+        if _wstyle in ("beam", "missile"):
+            _wcfg["bullet_style"] = _wstyle
+        _wcfg["bullet_color"] = _wcolor
+        _wcfg["bullet_size"] = _wsize
+
+# 导弹轨迹参数（参考 S-300 冷发射：侧舷弹射 → 转向 → 加速巡航 → 末段俯冲）
+MISSILE_FLIGHT = {
+    "eject_time": 0.24,       # 侧舷弹射时间
+    "eject_speed_mult": 0.24, # 弹射初速 = 巡航速度 * 此系数
+    "boost_time": 0.55,       # 主发动机加速到巡航速度所需时间
+    "terminal_dist": 150.0,   # 末段俯冲加速距离
+    "terminal_speed_mult": 1.18,
+}
 MISSILE_SOUNDS["salamander"] = ["sabot_srm_fire_01.ogg"]
 
 MOUNT_CFG = {
-    "start_op": 46,
+    "start_op": 54,                  # 难度下调：原 46 → 开局可多装一点
     "op_step": 8,
     "initial": [
         {"type": "BALLISTIC", "size": 1, "occupied": None},
@@ -1705,17 +1805,17 @@ LOGISTICS_CFG = {
 }
 
 THREAT_CFG = {
-    "time_div": 300.0,          # 每 300 秒 +1 级（35 分钟到 7 级）
+    "time_div": 420.0,          # 难度下调：原 300 → 每 420 秒 +1 级
     "kill_div": 300.0,          # 旧：累计击杀（已由滚动热度取代，保留以兼容存档/调试）
-    "recent_kill_div": 40.0,    # 滚动窗口内每 40 杀 +1 级（60s 半衰）
-    "time_level_cap": 7,        # 时间项封顶：8 级以上只能靠热度/压力
+    "recent_kill_div": 60.0,    # 难度下调：原 40 → 击杀升温更慢
+    "time_level_cap": 5,        # 难度下调：原 7 → 时间项 5 级封顶
     "cooldown": 30.0,           # 旧降级锁定时间（保留以兼容旧存档字段）
     "kill_window": 30,          # 旧降级窗口（不再触发降级）
     "kill_window_time": 20.0,
-    "recent_decay": 60.0,       # 击杀热度的半衰常数（秒）
+    "recent_decay": 45.0,       # 难度下调：原 60 → 击杀热度衰减更快
     "pressure_free": 20,        # 场上敌人数超过此值才计入压力
-    "pressure_div": 40.0,       # 每多 40 个敌人 +1 级
-    "level_cap": 10,
+    "pressure_div": 60.0,       # 难度下调：原 40 → 场面压力升温更慢
+    "level_cap": 5,             # 难度下调：原 10 → 恢复 5 级上限
     "levels": [
         {"name": "平静", "spawn": 0.75, "drop": 0.8, "elite": 0.00},
         {"name": "警戒", "spawn": 1.00, "drop": 1.0, "elite": 0.10},
@@ -1723,11 +1823,6 @@ THREAT_CFG = {
         {"name": "高压", "spawn": 1.40, "drop": 1.5, "elite": 0.26},
         {"name": "危急", "spawn": 1.70, "drop": 2.0, "elite": 0.34},
         {"name": "绝境", "spawn": 2.00, "drop": 3.0, "elite": 0.45},
-        {"name": "围困", "spawn": 2.25, "drop": 3.4, "elite": 0.52},
-        {"name": "绞杀", "spawn": 2.50, "drop": 3.8, "elite": 0.58},
-        {"name": "崩解", "spawn": 2.75, "drop": 4.2, "elite": 0.64},
-        {"name": "终结", "spawn": 3.00, "drop": 4.6, "elite": 0.70},
-        {"name": "余烬", "spawn": 3.25, "drop": 5.0, "elite": 0.76},
     ],
 }
 
@@ -1743,80 +1838,80 @@ DIRECTOR = {
     },
     "power_default": 1.6,          # 表里没有的 kind（舰船/飞机等）
     "power_per_level": 0.05,       # 单位等级加成
-    "allow_base": 16.0,            # 预算基数
-    "allow_per_sec": 0.85,         # 时间项：每秒 +0.85 点
-    "allow_power": 0.30,           # 玩家战力项：每点玩家战力折算 0.3 点预算
-    "power_per_extra": 90.0,       # 玩家战力每 +90，每拍多刷 1 个
-    "max_batch": 7,                # 单拍最多刷几个（避免瞬间暴兵）
-    "relief_drop": 0.30,           # 30s 内掉血 ≥30% → 触发放松
+    "allow_base": 10.0,            # 难度下调：原 16.0 → 预算基数更低
+    "allow_per_sec": 0.5,         # 难度下调：原 0.85 → 时间项增长更慢
+    "allow_power": 0.15,           # 难度下调：原 0.30 → 战力折算更低
+    "power_per_extra": 140.0,      # 难度下调：原 90 → 每拍多刷 1 个所需的战力更高
+    "max_batch": 5,                # 难度下调：原 7 → 单拍刷怪上限降低
+    "relief_drop": 0.20,           # 难度下调：原 0.30 → 掉血更容易触发放松
     "relief_window": 30.0,
-    "relief_time": 40.0,
-    "relief_mult": 0.70,           # 放松期间预算打 7 折
+    "relief_time": 60.0,           # 难度下调：原 40.0 → 放松持续更久
+    "relief_mult": 0.50,           # 难度下调：原 0.70 → 放松期间预算打 5 折
 }
 
 # 阶段机：按时间推进的大事件，给中后期换"打法"而不只是加数字
 PHASES = [
     {"t": 0.0,   "id": "P0", "name": "遭遇", "spawn_mult": 1.00,
      "note": "常规生成"},
-    {"t": 120.0, "id": "P1", "name": "封锁", "spawn_mult": 1.15,
-     "note": "封锁带：敌侦测范围 +30%"},
-    {"t": 300.0, "id": "P2", "name": "猎杀", "spawn_mult": 1.30,
-     "note": "猎杀队：每 90 秒一支直奔玩家"},
-    {"t": 600.0, "id": "P3", "name": "合围", "spawn_mult": 1.50,
+    {"t": 240.0, "id": "P1", "name": "封锁", "spawn_mult": 1.08,
+     "note": "封锁带：敌侦测范围 +10%"},
+    {"t": 480.0, "id": "P2", "name": "猎杀", "spawn_mult": 1.15,
+     "note": "猎杀队：每 150 秒一支直奔玩家"},
+    {"t": 840.0, "id": "P3", "name": "合围", "spawn_mult": 1.25,
      "note": "殖民地可能被多路同时围剿"},
-    {"t": 900.0, "id": "P4", "name": "战区", "spawn_mult": 1.75,
+    {"t": 1200.0, "id": "P4", "name": "战区", "spawn_mult": 1.35,
      "note": "炮兵覆盖 + 预算上浮"},
 ]
-PHASE_DETECT_MULT = {"P0": 1.0, "P1": 1.3, "P2": 1.3, "P3": 1.15, "P4": 1.25}
+PHASE_DETECT_MULT = {"P0": 1.0, "P1": 1.1, "P2": 1.1, "P3": 1.05, "P4": 1.10}
 
-# 截击无人机群（批次 D）：P2 起投放一个无人机巢 + 数架 UAV，UAV 绕玩家盘旋接敌。
+# 截击无人机群（批次 D）：P3 起投放一个无人机巢 + 数架 UAV，UAV 绕玩家盘旋接敌。
 INTERCEPTOR_CFG = {
-    "phase": 2,            # 从哪个阶段开始
-    "interval": 150.0,     # 投放间隔（秒）
-    "count": 2,            # 每次几架 UAV
+    "phase": 3,            # 难度下调：原 2 → 更晚出现
+    "interval": 240.0,     # 难度下调：原 150 → 投放更稀疏
+    "count": 1,            # 难度下调：原 2 → 每次 1 架 UAV
     "dist": (760.0, 900.0),   # 巢穴投放距离
     "orbit": 240.0,        # UAV 盘旋半径
     "base_kind": "phalanx",
-    "base_hp_mult": 2.4,   # 巢穴血量倍率（打掉巢穴才能让 UAV 自然回收）
+    "base_hp_mult": 1.8,   # 难度下调：原 2.4
 }
 
-# 封锁带（批次 D）：P1 起在「玩家 → 最近殖民地」航路上撒一条限时火线。
+# 封锁带（批次 D）：P2 起在「玩家 → 最近殖民地」航路上撒一条限时火线。
 # Boss 可拆模块（批次 D）：Boss 自带 2 个护卫模块，模块存活时 Boss 减伤；拆光后减伤消失。
 BOSS_MODULE_CFG = {
-    "phase": 2,                     # 从 P2 起 Boss 才带模块（首个 Boss 保持原样）
+    "phase": 3,                     # 难度下调：原 2 → 更晚才带模块
     "kinds": ("s300", "phalanx"),   # 炮塔模块 / 护盾模块
     "offset": 150.0,                # 相对 Boss 的挂点距离
-    "hp_mult": 1.6,
-    "dr_per_module": 0.18,          # 每个模块提供的减伤
-    "min_dr": 0.30,                 # 叠满后的最低承伤系数
+    "hp_mult": 1.3,                 # 难度下调：原 1.6
+    "dr_per_module": 0.10,          # 难度下调：原 0.18 → 每个模块减伤更少
+    "min_dr": 0.55,                 # 难度下调：原 0.30 → 承伤下限更高
 }
 
 BLOCKADE_CFG = {
-    "phase": 1,
-    "interval": 240.0,     # 刷新间隔
-    "duration": 150.0,     # 存在时长
-    "s300": 3,
-    "phalanx": 2,
+    "phase": 2,            # 难度下调：原 1 → 更晚出现
+    "interval": 360.0,     # 难度下调：原 240 → 刷新更稀疏
+    "duration": 120.0,     # 难度下调：原 150 → 存在时间更短
+    "s300": 2,             # 难度下调：原 3
+    "phalanx": 1,          # 难度下调：原 2
     "spread": 130.0,       # 沿垂直于航路的排布间距
     "detect": 900.0,       # 封锁单位的索敌半径（覆盖整条航道）
 }
 
 ELITE_CFG = {
-    "first_time": 180.0,
-    "interval": 180.0,
+    "first_time": 240.0,              # 难度下调：原 180
+    "interval": 240.0,                # 难度下调：原 180 → 精英更稀疏
     # 刷新与成长
     "spawn": {
-        "dist": (520.0, 680.0),
-        "hp_growth_div": 900.0,       # 血量成长：1 + 时间 / 此值
+        "dist": (640.0, 820.0),       # 难度下调：原 (520,680) → 更远出现
+        "hp_growth_div": 1100.0,       # 难度下调：原 900 → 血量成长更慢
         "dmg_min": 10.0, "dmg_hp_ratio": 0.02,
-        "armor": 8.0, "shield_ratio": 0.35, "xp": 40,
+        "armor": 8.0, "shield_ratio": 0.30, "xp": 40,
     },
     # 光环效果（每秒）
     "aura": {
         "armored_shield_pct": 0.06,   # 给友军补护盾（按最大护盾比例）
         "armored_hp_shield_cap": 0.30,   # 无盾单位用血量折算护盾的上限
         "armored_hp_shield": 0.02,
-        "medic_hp_pct": 0.03,         # 医疗兵回血（原 0.02）
+        "medic_hp_pct": 0.02,         # 难度下调：原 0.03
         "self_shield_regen": 2.0,     # 精英自身回盾
     },
     "types": {
@@ -1846,14 +1941,14 @@ AWACS_ESCORT = {
 
 SKILL_CFG = {
     "dash": {"name": "紧急冲刺", "key": "Q", "cd": 8.0, "dist": 230.0,
-             "invuln": 0.25, "color": (125, 161, 222)},
-    "burst": {"name": "护盾爆发", "key": "F", "cd": 20.0, "invuln": 1.2,
+             "invuln": 0.35, "color": (125, 161, 222)},   # 难度下调：原 0.25
+    "burst": {"name": "护盾爆发", "key": "F", "cd": 20.0, "invuln": 2.2,
               "radius": 280.0, "damage": 40.0, "push": 360.0,
-              "color": (171, 194, 236)},
+              "color": (171, 194, 236)},                   # 难度下调：原 1.2
     "emp": {"name": "EMP 脉冲", "key": "X", "cd": 15.0, "radius": 380.0,
-            "stun": 1.2, "color": (130, 210, 255)},
+            "stun": 1.8, "color": (130, 210, 255)},        # 难度下调：原 1.2
     "slow": {"name": "时间减速", "key": "V", "cd": 25.0, "radius": 620.0,
-             "factor": 0.60, "duration": 2.4, "color": (150, 235, 220)},
+             "factor": 0.50, "duration": 3.0, "color": (150, 235, 220)},  # 下调
     "summon": {"name": "召唤支援", "key": "N", "cd": 30.0, "count": 2,
                "ttl": 15.0, "kind": "lpc_gladius", "color": (125, 161, 222),
                "focus_range": 1800.0,      # Z 集火的最大标记距离
@@ -2177,6 +2272,7 @@ MOBILE_LAUNCHER_CFG = {
     "orbit_radius": 260.0,
     "speed": 60.0,
     "radius": 8.0,
+    "per_garage": 3,               # 每座车库刷新的发射车数量
 }
 
 ENEMY_MOBILE_LAUNCHER_CFG = {
@@ -2387,7 +2483,7 @@ COLONY_CFG = {
         "launcher_garage": {"name": "移动发射车车库", "cost": 1700, "max": 1,
                             "levels": ["移动发射车车库"],
                             "icon": "patrol_hq.png",
-                            "desc": "产出一辆可机动的移动发射车；核战时可由 G 菜单发射战略核弹，被毁后失去二次打击能力。",
+                            "desc": "刷新多辆可机动的移动发射车；核战时可由 G 菜单发射战略核弹，被毁后失去二次打击能力。",
                             "defense": 4.0},
     },
     # ========================================================
@@ -2473,11 +2569,11 @@ COLONY_CFG = {
     "governor_omega_mult": 1.10,      # 欧米伽核心任总督时的全局产出倍率
     "income_interval": 30.0,          # 产业产出结算间隔
     # ---- 管理压力（M3）：维护费与失守代价 ----
-    "maintain_per_facility": 0.4,     # 每个已建产业每 30s 的维护费
-    "maintain_grace": 2,              # 连续欠费几次后停摆（赤字时不立刻崩）
-    "lost_dev_penalty": 1,            # 失守时开发程度下降
-    "lost_rebuild_mult": 1.8,         # 失守后重建费倍率
-    "lost_facility_penalty": 1,       # 失守时随机降级几个产业
+    "maintain_per_facility": 0.2,     # 难度下调：原 0.4 → 每个已建产业每 30s 的维护费减半
+    "maintain_grace": 3,              # 难度下调：原 2 → 连续欠费更多次才停摆
+    "lost_dev_penalty": 0,            # 难度下调：原 1 → 失守不再掉开发程度
+    "lost_rebuild_mult": 1.2,         # 难度下调：原 1.8 → 失守后重建费倍率降低
+    "lost_facility_penalty": 0,       # 难度下调：原 1 → 失守不再随机降级产业
     "attacker_range": 260.0,          # 敌人进入领地半径 + 此值就触发警报
     "alert_time": 3.0,                # 受袭警报持续时间
     "buffs": {                        # 开发程度达标后的永久加成
@@ -2488,21 +2584,21 @@ COLONY_CFG = {
     #  殖民地围剿：敌人会定期派编队直扑要塞（玩家不在场也会发生）
     # ========================================================
     "raid": {
-        "first_time": 220.0,
-        "interval": (170.0, 280.0),
+        "first_time": 360.0,           # 难度下调：原 220
+        "interval": (260.0, 400.0),    # 难度下调：原 (170, 280)
         "spawn_dist": (900.0, 1150.0),
-        "max_size": 6,
-        "base_size": 2,               # 编队规模 = 开发程度 + 此值
-        "spacing": 95.0,              # 沿切线展开的间距
-        "jitter": 70.0,               # 前后随机抖动
-        "heavy_every": 3,             # 每几台混入一个中型
-        "frigate_level": 3,           # 开发程度达到此值，首舰换成护卫舰
-        "lock_time": 1.0,             # 出生即锁定要塞的索敌刷新
-        "denial_extra": 120.0,        # 生成距离至少 = 领地 + 拒止圈 + 此值
-        "power_div": 120.0,           # 玩家每 120 战力，围剿规模 +1（M4 反滚雪球）
-        "max_extra": 4,               # 战力加成上限
-        "multi_phase": 3,             # 阶段号 ≥ 此值时可同时多路围剿
-        "threat_interval_mult": 0.90, # 每级威胁，围剿间隔 ×0.9
+        "max_size": 4,                 # 难度下调：原 6
+        "base_size": 1,                # 难度下调：原 2 → 编队规模 = 开发程度 + 1
+        "spacing": 95.0,               # 沿切线展开的间距
+        "jitter": 70.0,                # 前后随机抖动
+        "heavy_every": 3,              # 每几台混入一个中型
+        "frigate_level": 3,            # 开发程度达到此值，首舰换成护卫舰
+        "lock_time": 1.0,              # 出生即锁定要塞的索敌刷新
+        "denial_extra": 120.0,         # 生成距离至少 = 领地 + 拒止圈 + 此值
+        "power_div": 180.0,            # 难度下调：原 120 → 玩家战力推高围剿更慢
+        "max_extra": 2,                # 难度下调：原 4
+        "multi_phase": 4,              # 难度下调：原 3 → 更晚才多路围剿
+        "threat_interval_mult": 0.95,  # 难度下调：原 0.90
     },
 }
 
@@ -2513,7 +2609,7 @@ COLONY_CFG = {
 # ============================================================
 COLONY_SITE_CFG = {
     "count": 4,                     # 开局在场地上刷新的待定建设地址数量
-    "spawn_dist": (1150.0, 2500.0),  # 距离世界原点
+    "spawn_dist": (1000.0, 1850.0),  # 距离世界原点
     "min_sep": 820.0,               # 地址之间的最小间距
     "survey_range": 280.0,          # 进入此距离开始自动勘探
     "survey_time": 4.5,             # 勘探耗时（秒）
@@ -2529,7 +2625,7 @@ COLONY_SITE_CFG = {
     "per_colony": 1,                # 每建成 1 座殖民地，额外补充几个候选地
     "keep_max": 12,                 # 同时存在的候选地上限（避免地图过乱）
     "refill_interval": 6.0,         # 补充检查间隔（秒）
-    "dist_growth": 380.0,           # 每座殖民地让候选地整体外推的距离
+    "dist_growth": 120.0,           # 每座殖民地让候选地整体外推的距离
     "colony_sep": 760.0,            # 新候选地与此前殖民地的最小间距
 }
 
@@ -2742,6 +2838,8 @@ COLONY_CFG.update({
     # ---- 人口：居住设施不再建造/升级，而是随人口自动升档 ----
     "pop_tiers": [(0, 1), (320, 2), (980, 3)],
     "pop_growth": 0.0036,          # 基础人口增长率（每秒）
+    "combat_growth_near": 0.60,    # 敌人进入防区附近时人口增长乘数（仍为正增长）
+    "combat_growth_alert": 0.35,   # 交战中人口增长乘数（仍能缓慢增长）
     "pop_cap_base": 950.0,         # 人口上限基数
     "pop_cap_per_dev": 0.22,       # 每级开发程度提升人口上限
     "pop_income": 0.028,           # 每人每 30 秒的金币产出
@@ -2774,13 +2872,14 @@ COLONY_CFG.update({
     "unrest_growth": -0.45,        # 旧字段：缺日用品时的人口增长惩罚（当前按 0.62 系数结算）
     "near_competition": 900.0,     # 此距离内的其他殖民地会分流人口
     "hostile_range": 520.0,        # 敌人靠近领地时的安全压力半径
+    "under_attack_window": 8.0,    # 本体被实际命中后的"正在遭攻击"判定窗口（秒）
 })
 
 # 开采舰：每座殖民地自动下水的采矿船，把场上的掉落资源捡回港口。
 COLONY_MINER_CFG = {
-    "base": 1,                  # 基础数量
-    "per_mining": 1,            # 每级矿业设施额外增加的数量
-    "max_per_colony": 4,        # 单座殖民地上限
+    "base": 4,                  # 基础数量
+    "per_mining": 4,            # 每级矿业设施额外增加的数量
+    "max_per_colony": 20,       # 单座殖民地上限
     "speed": 118.0,             # 世界单位 / 秒
     "range": 1150.0,            # 搜索掉落物的半径
     "range_per_port": 160.0,    # 每级太空港扩大的搜索半径
@@ -2789,6 +2888,28 @@ COLONY_MINER_CFG = {
     "tractor": 520.0,           # 领空自动回收半径
     "tractor_cd": 0.4,          # 自动回收结算间隔（秒）
     "idle_orbit": 130.0,        # 无矿可采时在殖民地外围巡游的环半径
+}
+
+# 城区自卫炮台：殖民地本体自带的保底火力，不依赖空间站 / 地面防御系统。
+COLONY_SELF_DEFENSE_CFG = {
+    "base": 2,                  # 基础炮位
+    "per_dev": 1,               # 每级开发度 +1 个炮位
+    "per_pop": 1,               # 每 2000 人口 +1 个炮位
+    "pop_step": 2000.0,
+    "max_guns": 10,             # 单座殖民地上限
+    "weapon": "aa_gun",         # 使用玩家武器池里的高射炮参数
+    "range": 540.0,             # 基础索敌半径
+    "range_per_dev": 45.0,      # 每级开发度追加索敌半径
+    "reload": 0.62,             # 每座炮位开火间隔（秒）
+    "damage_mult": 0.85,        # 相对武器基础伤害
+    "max_targets": 8,           # 同时分配目标数
+    "init_cd": 0.75,            # 初始装填
+}
+
+# 殖民地间自动进出口：按“下一轮本地需求”进口，来源只出口超过自身需求与保留线的余量。
+COLONY_TRADE_CFG = {
+    "need_buffer": 1.10,        # 进口目标 = 下一轮需求 × 1.10
+    "reserve_frac": 0.05,       # 每种物品至少保留的库存上限比例
 }
 
 # 设施生产配方 / 居住设施自动标记（不动原表，追加字段）
@@ -3246,6 +3367,23 @@ def shade(color, level, base=None):
     return tuple(int(base[i] + (color[i] - base[i]) * level) for i in range(3))
 
 
+def mix_color(c1, c2, t):
+    """两色线性混合（用于弹体/光束的高亮核心）。"""
+    t = max(0.0, min(1.0, t))
+    return tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3))
+
+
+def segment_closest_point(a, b, c):
+    """线段 ab 上离点 c 最近的点：返回 (t, 最近点, 距离平方)。"""
+    ab = b - a
+    l2 = ab.length_squared()
+    if l2 < 1e-6:
+        return 0.0, a.copy(), a.distance_squared_to(c)
+    t = max(0.0, min(1.0, (c - a).dot(ab) / l2))
+    p = a + ab * t
+    return t, p, p.distance_squared_to(c)
+
+
 def point_in_polygon(px, py, pts):
     """偶奇射线法：判断点是否落在多边形内（行政区划 / 聚落避让共用）。"""
     inside = False
@@ -3273,9 +3411,10 @@ KEYS = {
 }
 
 DIFFICULTY = {
-    0: {"name": TEXTS["difficulty"][0], "enemy_hp": 0.60, "enemy_dmg": 0.55, "player_dmg": 1.45, "spawn_rate": 0.70},
-    1: {"name": TEXTS["difficulty"][1], "enemy_hp": 0.90, "enemy_dmg": 0.90, "player_dmg": 1.12, "spawn_rate": 0.92},
-    2: {"name": TEXTS["difficulty"][2], "enemy_hp": 1.15, "enemy_dmg": 1.00, "player_dmg": 1.00, "spawn_rate": 1.05},
+    # 难度大幅下调（2026-12-19）：三档整体下移，敌 HP/伤害/生成率全面降低，玩家伤害提高。
+    0: {"name": TEXTS["difficulty"][0], "enemy_hp": 0.45, "enemy_dmg": 0.35, "player_dmg": 1.60, "spawn_rate": 0.60},
+    1: {"name": TEXTS["difficulty"][1], "enemy_hp": 0.70, "enemy_dmg": 0.65, "player_dmg": 1.28, "spawn_rate": 0.78},
+    2: {"name": TEXTS["difficulty"][2], "enemy_hp": 0.95, "enemy_dmg": 0.85, "player_dmg": 1.05, "spawn_rate": 0.92},
 }
 
 TRAITS = list(TEXTS["traits"].keys())
@@ -3617,6 +3756,419 @@ LEARN_CFG = {
 # 回退开关：PROJECT2606_AI_TACTICAL=0 时恢复旧的直线行为（用于对照/排错）
 AI_TACTICAL = __import__("os").environ.get("PROJECT2606_AI_TACTICAL", "1") != "0"
 
+# ---------------------------------------------------------------------------
+#  AI 战术策略运行时（P1 方案A 连续执行 + P2 方案B 离散决策）
+#  编码约定与 tools/ai_train/stats.py 一致；运行侧只依赖标准库。
+#  产物：resource/data/ai_policy.json（{"params": {...}, "q": {状态索引: [9 个值]}}，均可缺省）。
+#  PROJECT2606_AI_POLICY=0 可一键关闭（回退到手写 learn_apply 规则）。
+# ---------------------------------------------------------------------------
+AI_POLICY_STATES = ("HOLD", "SCREEN", "CLOSE")
+AI_POLICY_DRILLS = ("LINE", "FLANK", "WEDGE")
+AI_POLICY_PRIORITIES = ("PLAYER_FIRST", "COLONY_FIRST", "SUPPORT_FIRST")
+AI_POLICY_ACTION_NAMES = tuple(
+    (p, s, d)
+    for p in AI_POLICY_PRIORITIES for s in AI_POLICY_STATES for d in AI_POLICY_DRILLS)
+AI_POLICY_N_ACTIONS = len(AI_POLICY_ACTION_NAMES)
+AI_POLICY_N_STATES = 2304
+AI_ACTION_COST = (0, 1, 1, 1, 2, 2, 2, 3, 3)  # 姿态成本：HOLD0/SCREEN1/CLOSE2，FLANK/WEDGE 额外 +1
+AI_PRIORITY_COST = (0, 1, 1)                  # 目标优先级切换成本：PLAYER0 / COLONY1 / SUPPORT1
+AI_LOCAL_ACTIONS = ("ADVANCE", "HOLD", "REARM")  # v2 小队级局部动作
+AI_LOCAL_N_STATES = 12                           # (强度3 × 弹药2 × 远近2)
+AI_POLICY_DEFAULTS = {
+    "standoff_SCREEN": 520.0, "standoff_CLOSE": 340.0, "standoff_HOLD": 700.0,
+    "advance_rate": 0.55, "max_advance": 300.0, "retreat_rate": 90.0,
+    "overrun_speed": 1.3, "cover_radius": 85.0, "cover_reduction": 0.30,
+    "separation": 22.0, "slot_reach": 32.0, "rearm_amount": 0.65,
+    "rearm_time": 8.0, "overrun_range": 110.0,
+    "screen_fwd": 1.0, "screen_lat": 1.0, "close_fwd": 1.0, "close_lat": 1.0,
+    "hold_fwd": 1.0, "hold_lat": 1.0, "wedge_fwd": 1.0, "wedge_lat": 1.0,
+    "skirmish_fwd": 1.0, "skirmish_lat": 1.0, "support_back": 1.0, "support_lat": 1.0,
+    "flank_fwd": 1.0, "flank_side": 1.0, "flank_lat": 1.0, "support_gap": 70.0,
+    "adv_player_bonus": 1.0, "retreat_cohesion": 0.40, "overrun_cohesion": 0.25,
+    "guard_intel_grace": 0.40, "budget_rate": 1.0, "budget_start": 2.0,
+    "budget_cap": 4.0, "state_switch_margin": 0.12, "min_switch_interval": 4.0,
+    "local_switch_margin": 0.10,
+}
+AI_POLICY_PARAMS = dict(AI_POLICY_DEFAULTS)
+AI_POLICY_ON = __import__("os").environ.get("PROJECT2606_AI_POLICY", "1") != "0"
+AI_POLICY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "resource", "data", "ai_policy.json")
+_AI_SQUAD_PARAM_KEYS = (
+    "advance_rate", "max_advance", "retreat_rate", "overrun_speed",
+    "cover_radius", "cover_reduction", "separation", "slot_reach",
+    "rearm_amount", "rearm_time", "overrun_range",
+)
+_AI_NON_COMBAT_KINDS = frozenset((
+    "base", "arsenal", "mobile_launcher", "supply_center", "mobile_factory",
+    "command_center", "awacs", "data_node",
+))
+
+
+def ai_support_online(game):
+    """支援/情报体系是否在线：AWACS 存活或存在支援位单位。"""
+    try:
+        if game.awacs_alive():
+            return True
+    except Exception:
+        pass
+    for e in getattr(game, "enemies", []):
+        if getattr(e, "dead", False):
+            continue
+        if getattr(e, "formation_role", "") == "support" or getattr(e, "squad_role", "") == "support":
+            return True
+    return False
+
+
+def _ai_action_feasible(i, mask):
+    sd = i % 9
+    s = sd // 3
+    d = sd % 3
+    if s == 0 and not (mask & 1):
+        return False
+    if s == 2 and not (mask & 2):
+        return False
+    if d != 0 and not (mask & 4):
+        return False
+    return True
+
+
+def ai_policy_state(game):
+    """返回 (状态索引, 7 元 bucket 元组, 可行性位掩码)。"""
+    try:
+        intel = float(game.intel_quality())
+    except Exception:
+        intel = 1.0
+    ppos = game.player.pos
+    dist = 2000.0
+    strength = 0
+    ammo_ok = 1
+    for e in getattr(game, "enemies", []):
+        if getattr(e, "dead", False):
+            continue
+        kind = getattr(e, "kind", "")
+        if kind in _AI_NON_COMBAT_KINDS or getattr(e, "is_aircraft", False) or getattr(e, "is_boss", False):
+            continue
+        strength += 1
+        if getattr(e, "ammo_out", False) or getattr(e, "rearm", False):
+            ammo_ok = 0
+        try:
+            d = e.pos.distance_to(ppos)
+        except Exception:
+            d = 2000.0
+        if d < dist:
+            dist = d
+    L = getattr(game, "learn", None) or {}
+    b = L.get("beliefs") or {}
+    k = float(b.get("kite", 0.5)); br = float(b.get("brawler", 0.0)); bu = float(b.get("burst", 0.0))
+    bi = 0 if intel <= 0.05 else (1 if intel < 0.4 else (2 if intel < 0.8 else 3))
+    bd = 0 if dist < 150.0 else (1 if dist < 350.0 else (2 if dist < 650.0 else 3))
+    if max(k, br, bu) - min(k, br, bu) < 0.1:
+        bb = 3
+    elif k >= br and k >= bu:
+        bb = 0
+    elif br >= bu:
+        bb = 1
+    else:
+        bb = 2
+    bs = 0 if strength == 0 else (1 if strength <= 4 else 2)
+    phase = int(getattr(game, "phase", 0))
+    bp = 0 if phase <= 1 else (1 if phase == 2 else 2)
+    sup = 1 if ai_support_online(game) else 0
+    idx = ((bi * 4 + bd) * 4 + bb) * 3 + bs
+    idx = idx * 2 + ammo_ok
+    idx = idx * 3 + bp
+    idx = idx * 2 + sup
+    mask = 0
+    if sup:
+        mask |= 1
+    if ammo_ok:
+        mask |= 2
+    if bs > 0:
+        mask |= 4
+    return idx, (bi, bd, bb, bs, ammo_ok, bp, sup), mask
+
+
+def ai_policy_prior(buckets, mask):
+    """手写规则先验（与 tools/ai_train/stats.py 的 rule_prior 一致），用于冷启动与未覆盖状态回退。
+
+    v2：动作 = (目标优先级, 姿态, 阵型)。优先级先验：无情报/玩家远→COLONY_FIRST；
+    支援在线且玩家不近→SUPPORT_FIRST；否则 PLAYER_FIRST。
+    """
+    bi, bd, bb, bs, ammo_ok, bp, sup = buckets
+    if bd <= 1:
+        state = "CLOSE"
+    elif bd == 2:
+        state = "SCREEN"
+    else:
+        state = "HOLD" if sup else "SCREEN"
+    if not ammo_ok and state == "CLOSE":
+        state = "SCREEN"
+    base = AI_POLICY_STATES.index(state)
+    drill = 0
+    if bb == 1 and bs >= 2 and base != 0:
+        drill = 2  # brawler 多 → WEDGE
+    elif bb == 0 and base != 0:
+        drill = 1  # kite → FLANK
+    sd = base * 3 + drill
+    if not _ai_action_feasible(sd, mask):
+        # 选同 state 其它 drill，其次 SCREEN/LINE，再次任一可行动作
+        for cand in (base * 3 + d for d in (0, 1, 2)):
+            if _ai_action_feasible(cand, mask):
+                sd = cand
+                break
+        else:
+            for cand in range(9):
+                if _ai_action_feasible(cand, mask):
+                    sd = cand
+                    break
+            else:
+                sd = 4
+    best_s, best_d = sd // 3, sd % 3
+    if bi == 0:
+        pri = 2 if sup else 1  # 完全没有玩家情报时才改打支援/殖民地，避免削弱对玩家压力
+    else:
+        pri = 0
+    best = pri * 9 + sd
+    scores = []
+    for i in range(AI_POLICY_N_ACTIONS):
+        p, st, dr = AI_POLICY_ACTION_NAMES[i]
+        s = 0.01
+        if i == best:
+            s = 0.70
+        elif (st, dr) == (best_s, best_d):
+            s = 0.06
+        elif p == pri and st == best_s:
+            s = 0.06
+        elif p == pri and dr == best_d:
+            s = 0.04
+        scores.append(s if _ai_action_feasible(i, mask) else 0.0)
+    total = sum(scores)
+    if total <= 0:
+        return [1.0 if i == best else 0.0 for i in range(AI_POLICY_N_ACTIONS)]
+    return [s / total for s in scores]
+
+
+def _ai_local_buckets(game, sq):
+    """小队局部状态 (强度3, 弹药2, 远近2)，用于局部动作 ADVANCE/HOLD/REARM。"""
+    alive = []
+    try:
+        alive = [e for e in getattr(sq, "members", []) if not getattr(e, "dead", False)]
+    except Exception:
+        alive = []
+    n0 = max(1, int(getattr(sq, "local_n0", 0) or getattr(sq, "n0", len(alive)) or len(alive)))
+    frac = len(alive) / float(n0)
+    strength = 0 if frac >= 0.66 else (1 if frac >= 0.33 else 2)
+    ammo_ok = 1
+    for e in alive:
+        if getattr(e, "ammo_out", False) or getattr(e, "rearm", False) or (
+                getattr(e, "max_ammo", 0) > 0 and getattr(e, "ammo", 1) <= 0):
+            ammo_ok = 0
+            break
+    try:
+        near = 1 if sq.anchor.distance_to(game.player.pos) <= 1200.0 else 0
+    except Exception:
+        near = 0
+    return strength, ammo_ok, near
+
+
+def ai_local_state(game, sq):
+    b = _ai_local_buckets(game, sq)
+    return (b[0] * 2 + b[1]) * 2 + b[2], b
+
+
+def ai_local_feasible(buckets):
+    """局部动作可行性：ADVANCE 恒可行；HOLD 仅受损且接敌时可行；REARM 仅弹药告急时可行。"""
+    strength, ammo_ok, near = buckets
+    return [True, bool(strength >= 1 and near and ammo_ok), bool(ammo_ok == 0)]
+
+
+def ai_local_prior(buckets):
+    """局部动作先验：弹药告急→REARM；受损且接敌→HOLD；否则 ADVANCE。"""
+    strength, ammo_ok, near = buckets
+    feas = ai_local_feasible(buckets)
+    if not ammo_ok:
+        best = 2
+    elif strength >= 1 and near:
+        best = 1
+    else:
+        best = 0
+    if not feas[best]:
+        best = 0
+    scores = [0.15, 0.15, 0.15]
+    scores[best] = 0.70
+    return [s if feas[i] else 0.0 for i, s in enumerate(scores)]
+
+
+class AIPolicy:
+    """A 参数 + B 的 Q 表运行时；缺失/未覆盖状态自动回退手写规则。
+
+    v2：全局表 27 动作（目标优先级×姿态×阵型）；另维护 12×3 的小队局部动作表，
+    每队实例持有自己的一份小表（首次访问时从全局/先验拷贝）。
+    """
+
+    def __init__(self):
+        self.enabled = AI_POLICY_ON
+        self.q = {}
+        self.local_q = {}
+        self.force_action = None
+        self.force_local_action = None
+        if self.enabled:
+            self.reload_from_file()
+
+    def reload_from_file(self):
+        try:
+            if os.path.exists(AI_POLICY_PATH):
+                with open(AI_POLICY_PATH, "r", encoding="utf-8") as f:
+                    self.load_dict(json.load(f))
+        except Exception:
+            pass
+
+    def load_dict(self, data):
+        if not isinstance(data, dict):
+            return
+        params = data.get("params") or {}
+        if isinstance(params, dict):
+            for k, v in params.items():
+                if k in AI_POLICY_DEFAULTS:
+                    try:
+                        AI_POLICY_PARAMS[k] = float(v)
+                    except (TypeError, ValueError):
+                        pass
+        q = data.get("q") or {}
+        self.q = {}
+        if isinstance(q, dict):
+            for k, v in q.items():
+                try:
+                    row = [float(x) for x in v]
+                except (TypeError, ValueError):
+                    continue
+                if len(row) == AI_POLICY_N_ACTIONS:
+                    self.q[str(k)] = row
+        lq = data.get("local_q") or {}
+        self.local_q = {}
+        if isinstance(lq, dict):
+            for k, v in lq.items():
+                try:
+                    idx = int(k)
+                    row = [float(x) for x in v]
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= idx < AI_LOCAL_N_STATES and len(row) == len(AI_LOCAL_ACTIONS):
+                    self.local_q[str(idx)] = row
+
+    def reset_params(self):
+        AI_POLICY_PARAMS.clear()
+        AI_POLICY_PARAMS.update(AI_POLICY_DEFAULTS)
+
+    def set_policy(self, data):
+        """训练/测试用：None=禁用（走手写规则）；dict=启用并载入 params/q/local_q。"""
+        self.force_action = None
+        self.force_local_action = None
+        self.reset_params()
+        self.q = {}
+        self.local_q = {}
+        if data is None:
+            self.enabled = False
+            return
+        self.enabled = True
+        self.load_dict(data)
+
+    def apply_params(self, game=None):
+        """把 A 参数写入运行时全局与 SQUAD_CFG（含 standoff 嵌套）。"""
+        P = AI_POLICY_PARAMS
+        if not self.enabled:
+            return
+        st = SQUAD_CFG.setdefault("standoff", {})
+        for k in ("SCREEN", "CLOSE", "HOLD"):
+            st[k] = float(P.get("standoff_" + k, st.get(k, 520.0)))
+        for k in _AI_SQUAD_PARAM_KEYS:
+            if k in SQUAD_CFG:
+                SQUAD_CFG[k] = float(P.get(k, SQUAD_CFG[k]))
+        if game is not None:
+            game.ai_params = dict(P)
+
+    @staticmethod
+    def _norm_cur(cur):
+        if cur is None:
+            return "PLAYER_FIRST", "SCREEN", "LINE"
+        if len(cur) == 3:
+            return cur[0], cur[1], cur[2]
+        return "PLAYER_FIRST", cur[0], cur[1]
+
+    def choose(self, game, cur):
+        """返回 (priority, state, drill)。当前状态由 game.learn["doctrine"] 传入。"""
+        if self.force_action is not None:
+            a = self.force_action
+            if len(a) == 3:
+                return a[0], a[1], a[2]
+            return "PLAYER_FIRST", a[0], a[1]
+        cur_pri, cur_s, cur_d = self._norm_cur(cur)
+        idx, buckets, mask = ai_policy_state(game)
+        prior = ai_policy_prior(buckets, mask)
+        qrow = self.q.get(str(idx))
+        scores = qrow if (qrow is not None and len(qrow) == AI_POLICY_N_ACTIONS) else prior
+        feas = [i for i in range(AI_POLICY_N_ACTIONS) if _ai_action_feasible(i, mask)] or [4]
+        cur_i = None
+        if cur_pri in AI_POLICY_PRIORITIES and cur_s in AI_POLICY_STATES and cur_d in AI_POLICY_DRILLS:
+            cur_i = (AI_POLICY_PRIORITIES.index(cur_pri) * 9
+                     + AI_POLICY_STATES.index(cur_s) * 3
+                     + AI_POLICY_DRILLS.index(cur_d))
+        budget = float(getattr(game, "ai_budget", AI_POLICY_PARAMS["budget_start"]))
+        support_on = ai_support_online(game)
+
+        def _cost(i):
+            sd = i % 9
+            pri = i // 9
+            c = AI_ACTION_COST[sd]
+            if pri != 0 and pri != AI_POLICY_PRIORITIES.index(cur_pri):
+                c += AI_PRIORITY_COST[pri]
+            if sd % 3 != 0 and not support_on:
+                c += 1
+            return c
+
+        bfeas = [i for i in feas if _cost(i) <= budget + 1e-9]
+        if not bfeas:
+            minc = min(_cost(i) for i in feas)
+            bfeas = [i for i in feas if _cost(i) <= minc + 1e-9]
+        best = max(bfeas, key=lambda i: (scores[i], prior[i], -i))
+        if cur_i is not None and cur_i in bfeas and cur_i != best:
+            margin = float(AI_POLICY_PARAMS.get("state_switch_margin", 0.12))
+            if scores[best] - scores[cur_i] < margin:
+                best = cur_i
+        return AI_POLICY_ACTION_NAMES[best]
+
+    def choose_local(self, game, sq):
+        """小队级局部动作：每队一张 12×3 小表（首次访问从全局表/先验拷贝）。"""
+        if self.force_local_action is not None:
+            return self.force_local_action
+        if not self.enabled or not AI_POLICY_ON:
+            return "ADVANCE"
+        ls, lb = ai_local_state(game, sq)
+        prior = ai_local_prior(lb)
+        table = getattr(sq, "local_q", None)
+        if table is None:
+            table = {}
+            sq.local_q = table
+        row = table.get(ls)
+        if row is None:
+            shared = self.local_q.get(str(ls))
+            row = list(shared) if (shared is not None and len(shared) == 3) else list(prior)
+            table[ls] = row
+        scores = [float(x) for x in row]
+        feas = ai_local_feasible(lb)
+        feasible = [i for i in range(len(AI_LOCAL_ACTIONS)) if feas[i]] or [0]
+        cur = getattr(sq, "local_action", "ADVANCE")
+        cur_i = AI_LOCAL_ACTIONS.index(cur) if cur in AI_LOCAL_ACTIONS else 0
+        best = max(feasible, key=lambda i: (scores[i], prior[i], -i))
+        if best != cur_i:
+            margin = float(AI_POLICY_PARAMS.get("local_switch_margin", 0.10))
+            if scores[best] - scores[cur_i] < margin:
+                best = cur_i if cur_i in feasible else best
+        return AI_LOCAL_ACTIONS[best]
+
+
+AIPOLICY = AIPolicy()
+
 
 class Squad:
     """一个战术小队：共享锚点、槽位阵型、协同完整度与损耗预算。
@@ -3634,8 +4186,13 @@ class Squad:
         self.members = []
         self.state = "ADVANCE"
         self.drill = "LINE"
+        self.target_priority = "PLAYER_FIRST"
+        self.local_action = "ADVANCE"
+        self.local_timer = 0.0
+        self.local_q = {}
         self.cohesion = 1.0
         self.n0 = 0
+        self.local_n0 = 0  # 局部动作"初始规模"：跟踪小队编成后的最大成员数
         self.attrition_budget = 0.65
         self.reserve_used = 0
         self.last_reserve_t = -999.0
@@ -3654,6 +4211,8 @@ class Squad:
                 pass
         if e not in self.members:
             self.members.append(e)
+        if len(self.members) > getattr(self, "local_n0", 0):
+            self.local_n0 = len(self.members)
         e.squad = self
         e.squad_id = self.id
         e.squad_role = self._role_for(e)
@@ -3686,12 +4245,15 @@ class Squad:
         return self.members
 
     # ---------- 阵型 ----------
-    def layout(self, ppos):
+    def layout(self, ppos, P=None):
         """返回 [(enemy, slot)]；槽位相对锚点，朝向玩家。
 
         线列在锚点前 60（约 460 距玩家），散兵前出 150、横向 ±240，
         支援退后 240（约 760），重舰居中。这样玩家看到的是“一条会推进的线”。
+        P 为 A 方案参数（缺省用运行时默认值），按姿态/阵型缩放槽位。
         """
+        if P is None:
+            P = AI_POLICY_PARAMS
         fwd = ppos - self.anchor
         if fwd.length_squared() < 1.0:
             fwd = Vector2(1.0, 0.0)
@@ -3702,22 +4264,30 @@ class Squad:
         for e in self.alive():
             roles = getattr(e, "squad_role", None) or self._role_for(e)
             groups.setdefault(roles, []).append(e)
+        state_key = self.state if self.state in ("HOLD", "SCREEN", "CLOSE") else "SCREEN"
+        skey = state_key.lower()
         out = []
         for role, lst in groups.items():
             n = len(lst)
             for i, e in enumerate(lst):
                 if role == "support":
-                    back = -240.0 - (i % 2) * 70.0
-                    lat = (i // 2 - 0.5) * 150.0
+                    back = (-240.0 - (i % 2) * P.get("support_gap", 70.0)) * P.get("support_back", 1.0)
+                    lat = (i // 2 - 0.5) * 150.0 * P.get("support_lat", 1.0)
                     off = fwd * back + side * lat
                 elif role == "skirmish":
-                    lat = (i - (n - 1) * 0.5) * 95.0
-                    off = fwd * 150.0 + side * lat
+                    lat = (i - (n - 1) * 0.5) * 95.0 * P.get("skirmish_lat", 1.0)
+                    off = fwd * 150.0 * P.get("skirmish_fwd", 1.0) + side * lat
                     if self.drill == "FLANK":
-                        off = fwd * 90.0 + side * (260.0 * self.flank_side + lat)
+                        off = fwd * 90.0 * P.get("flank_fwd", 1.0) + side * (
+                            260.0 * P.get("flank_side", 1.0) * self.flank_side
+                            + lat * P.get("flank_lat", 1.0))
                 else:
-                    lat = (i - (n - 1) * 0.5) * (60.0 if self.drill == "WEDGE" else 85.0)
-                    off = fwd * (110.0 if self.drill == "WEDGE" else 60.0) + side * lat
+                    if self.drill == "WEDGE":
+                        lat = (i - (n - 1) * 0.5) * 60.0 * P.get("wedge_lat", 1.0)
+                        off = fwd * 110.0 * P.get("wedge_fwd", 1.0) + side * lat
+                    else:
+                        lat = (i - (n - 1) * 0.5) * 85.0 * P.get(skey + "_lat", 1.0)
+                        off = fwd * 60.0 * P.get(skey + "_fwd", 1.0) + side * lat
                 out.append((e, self.anchor + off))
         return out
 
@@ -3727,6 +4297,19 @@ class Squad:
         alive = self.alive()
         if not alive:
             return
+        # v2：小队级局部动作（每队小表），ADVANCE/HOLD/REARM
+        # 成员损失时立刻重评估（不等 1.5s），既提升响应也覆盖"受损"局部状态
+        n_alive = len(alive)
+        if getattr(self, "_local_alive", n_alive) != n_alive:
+            self._local_alive = n_alive
+            self.local_timer = 0.0
+        self.local_timer -= dt
+        if self.local_timer <= 0.0:
+            self.local_timer = 1.5
+            try:
+                self.local_action = AIPOLICY.choose_local(game, self)
+            except Exception:
+                self.local_action = "ADVANCE"
         standoff = SQUAD_CFG["standoff"].get(self.state, 520.0)
         dvec = ppos - self.anchor
         dist = dvec.length()
@@ -3736,13 +4319,19 @@ class Squad:
                     or any(getattr(e, "has_player_info", False)
                            or getattr(e, "combat_target", None) is not None
                            for e in alive))
-        if informed and self.state != "HOLD" and dist > 1.0:
+        P = getattr(game, "ai_params", None) or AI_POLICY_PARAMS
+        if informed and self.state != "HOLD" and dist > 1.0 and self.local_action == "ADVANCE":
             direction = dvec.normalize()
             if dist > standoff + 90.0:
-                advance = min(SQUAD_CFG["max_advance"], (dist - standoff) * SQUAD_CFG["advance_rate"])
+                has_info = any(getattr(e, "has_player_info", False) for e in alive)
+                adv_mult = P.get("adv_player_bonus", 1.0) if has_info else 1.0
+                advance = min(SQUAD_CFG["max_advance"], (dist - standoff) * SQUAD_CFG["advance_rate"] * adv_mult)
                 self.anchor += direction * advance * dt
             elif dist < standoff - 120.0:
-                self.anchor -= direction * SQUAD_CFG["retreat_rate"] * dt
+                ret = SQUAD_CFG["retreat_rate"]
+                if self.cohesion < P.get("retreat_cohesion", 0.40):
+                    ret *= 1.35
+                self.anchor -= direction * ret * dt
         elif not informed and self.anchor.distance_to(self.home) > 40.0:
             self.anchor += (self.home - self.anchor).normalize() * 60.0 * dt
         # 分离力：同队之间轻推，避免叠成一坨
@@ -3760,7 +4349,7 @@ class Squad:
                     a.ai_sep += push
                     b.ai_sep -= push
         # 每人槽位 + 弹尽/再武装
-        for e, slot in self.layout(ppos):
+        for e, slot in self.layout(ppos, P):
             ct = getattr(e, "combat_target", None)
             if ct is not None and ct is not game.player:
                 # 正在打殖民地/巡逻舰的单位不抢槽位，保留原交战逻辑
@@ -3768,6 +4357,19 @@ class Squad:
                 continue
             e.ai_target = slot
             e.ai_speed_mult = 1.0
+            if self.local_action == "HOLD":
+                # 局部驻守：成员回到当前锚点附近，不随槽位前压
+                e.ai_target = Vector2(self.anchor)
+            elif self.local_action == "REARM":
+                # 局部再武装：全队收拢到锚点；弹尽单位就地/回锚补弹，不再自爆突脸
+                if (getattr(e, "ammo_out", False) or getattr(e, "rearm", False)
+                        or (getattr(e, "max_ammo", 0) > 0 and getattr(e, "ammo", 1) <= 0)):
+                    if not getattr(e, "rearm", False):
+                        e.overrun = False
+                        e.rearm = True
+                        e.rearm_t = 0.0
+                e.ai_target = Vector2(self.anchor)
+                e.ai_speed_mult = 0.85
             if getattr(e, "overrun", False):
                 e.ai_target = Vector2(ppos)
                 e.ai_speed_mult = SQUAD_CFG["overrun_speed"]
@@ -3951,7 +4553,7 @@ class Projectile(Entity):
                  shape="line", bullet_size=(18, 5),
                  shield_break=False, armor_break=1.0, splash=0.0,
                  ricochet_chance=0.0, dtype="energy", split=None, emp=0.0,
-                 aim_pos=None, turn_rate=0.0):
+                 aim_pos=None, turn_rate=0.0, style=None):
         super().__init__(pos, radius)
         self.vel = Vector2(vel); self.damage = damage; self.pierce = pierce
         self.color = color; self.life = life; self.owner = owner
@@ -3964,6 +4566,7 @@ class Projectile(Entity):
         self.bullet_size = bullet_size
         self.ricochet_chance = ricochet_chance
         self.dtype = dtype
+        self.style = style or shape
         self.is_ricochet = False
         # ---- 分导（MIRV / 两段式）与命中 EMP ----
         # split: {t, count, spread, offset, homing, speed, damage, radius, life,
@@ -3977,15 +4580,91 @@ class Projectile(Entity):
         self.aim_pos = Vector2(aim_pos) if aim_pos is not None else None
         self.turn_rate = turn_rate
         self.homing_time = 1.6
+        # ---- 导弹弹道 ----
+        self.is_missile = False
+        self.target = None
+        self.eject_timer = 0.0
+        self.eject_angle = 0.0
+        self.eject_speed = 0.0
+        self.cruise_speed = 0.0
+        self.boost_time = 0.55
+        self.speed = Vector2(vel).length()
+        self.terminal_dist = 150.0
+        self.terminal_speed_mult = 1.18
+        self.trail = []
+        self.trail_timer = 0.0
+
+    def launch_as_missile(self, target, launch_angle, cruise_speed, life=4.0,
+                          turn_rate=3.0, aim_pos=None):
+        """把一枚普通弹体初始化为导弹：先沿发射角冷弹射，再点火转向巡航。"""
+        self.is_missile = True
+        self.target = target
+        self.aim_pos = Vector2(aim_pos if aim_pos is not None else
+                               (target.pos if target is not None else self.pos))
+        self.eject_angle = float(launch_angle)
+        self.eject_timer = MISSILE_FLIGHT["eject_time"]
+        self.eject_speed = max(55.0, cruise_speed * MISSILE_FLIGHT["eject_speed_mult"])
+        self.cruise_speed = float(cruise_speed)
+        self.boost_time = MISSILE_FLIGHT["boost_time"]
+        self.terminal_dist = MISSILE_FLIGHT["terminal_dist"]
+        self.terminal_speed_mult = MISSILE_FLIGHT["terminal_speed_mult"]
+        self.speed = self.eject_speed
+        self.turn_rate = float(turn_rate)
+        self.homing_time = 999.0
+        self.life = max(self.life, float(life))
+        self.angle = math.degrees(self.eject_angle)
+        self.vel = Vector2(math.cos(self.eject_angle),
+                           math.sin(self.eject_angle)) * self.speed
+        self.trail = [self.pos.copy()]
+        self.trail_timer = 0.0
+
+    def advance_missile(self, dt):
+        """S-300 式弹道：侧舷弹射段 → 主发动机点火转向巡航 → 末段俯冲。"""
+        if self.eject_timer > 0.0:
+            # 冷发射：推出筒外后仍朝侧舷方向飞出，主发动机未点火
+            self.eject_timer = max(0.0, self.eject_timer - dt)
+            self.speed = self.eject_speed
+            self.angle = math.degrees(self.eject_angle)
+        else:
+            tgt = self.target
+            if tgt is not None and not getattr(tgt, "dead", False):
+                aim = tgt.pos
+                self.aim_pos = Vector2(aim)
+            else:
+                aim = self.aim_pos if self.aim_pos is not None else self.pos
+            cur = math.atan2(self.vel.y, self.vel.x)
+            d = aim - self.pos
+            if d.length_squared() > 4.0:
+                want = math.atan2(d.y, d.x)
+                diff = (want - cur + math.pi) % math.tau - math.pi
+                step = self.turn_rate * dt
+                cur += clamp(diff, -step, step)
+            max_speed = self.cruise_speed
+            if d.length_squared() <= self.terminal_dist ** 2:
+                max_speed *= self.terminal_speed_mult
+            self.speed = min(max_speed,
+                             self.speed + self.cruise_speed / max(0.05, self.boost_time) * dt)
+            self.angle = math.degrees(cur)
+        self.vel = Vector2(math.cos(math.radians(self.angle)),
+                           math.sin(math.radians(self.angle))) * self.speed
+        self.pos += self.vel * dt
+        # 拖尾采样：存下弯折的飞行轨迹，供绘制烟迹
+        self.trail_timer -= dt
+        if self.trail_timer <= 0.0:
+            self.trail_timer = 0.028
+            self.trail.append(self.pos.copy())
+            if len(self.trail) > 28:
+                self.trail.pop(0)
 
 
 class Ricochet(Entity):
-    def __init__(self, pos, vel, color, shape, bullet_size):
+    def __init__(self, pos, vel, color, shape, bullet_size, style=None):
         super().__init__(pos, 2)
         self.vel = Vector2(vel)
         self.color = color
         self.shape = shape
         self.bullet_size = bullet_size
+        self.style = style
         self.life = BALANCE["ricochet_life"]
         self.max_life = self.life
         self.angle = math.degrees(math.atan2(vel.y, vel.x))
@@ -4009,6 +4688,8 @@ class EnemyMissile(Entity):
         self.damage = damage; self.speed = speed; self.life = 6.0
         self.angle = 0.0; self.turn_rate = BALANCE["missile_turn_rate"]; self.retarget_cd = 0.4
         self.hp = BALANCE["missile_hp"]; self.max_hp = self.hp
+        self.trail = [self.pos.copy()]
+        self.trail_timer = 0.0
 
     def update(self, dt, game):
         self.life -= dt
@@ -4032,6 +4713,12 @@ class EnemyMissile(Entity):
             diff = (desired - self.angle + math.pi) % math.tau - math.pi
             self.angle += clamp(diff, -self.turn_rate * dt, self.turn_rate * dt)
         self.pos += Vector2(math.cos(self.angle), math.sin(self.angle)) * self.speed * dt
+        self.trail_timer -= dt
+        if self.trail_timer <= 0.0:
+            self.trail_timer = 0.03
+            self.trail.append(self.pos.copy())
+            if len(self.trail) > 28:
+                self.trail.pop(0)
         p = game.player
         d2 = self.pos.distance_squared_to(p.pos)
         if d2 < (p.radius + self.radius) ** 2:
@@ -4065,6 +4752,52 @@ class EnemyMissile(Entity):
                 f.dead = True; self.dead = True
                 game.spawn_particles(self.pos, EQUIP_CFG["flare"]["color"], 10, speed=180, life=0.35)
                 return
+
+
+class Beam(Entity):
+    """持续/爆发光束实体。
+
+    - mode="continuous"：武器冷却结束后生成，只要目标仍在射程内就持续照射；
+    - mode="burst"：由光束武器触发一次（速子长矛），duration 结束后自动消失。
+    光束的伤害由 Game.update_beams 按 tick 结算，视觉由 Game.draw_beams 绘制。
+    """
+    def __init__(self, owner, kind, target, origin, angle, dps, range_,
+                 flux_ps=0.0, mode="continuous", duration=0.0, weapon=None,
+                 source=None, aim_pos=None, sweep=0.0, shield_break=True,
+                 armor_break=1.0, dtype="energy", damage_total=0.0):
+        super().__init__(Vector2(origin), 0)
+        self.owner = owner
+        self.kind = kind
+        self.spec = BEAM_KINDS[kind]
+        self.target = target
+        self.source = source
+        self.weapon = weapon
+        self.angle = float(angle)
+        self.base_angle = float(angle)
+        self.range = float(range_)
+        self.dps = float(dps)
+        self.flux_ps = float(flux_ps)
+        self.mode = mode
+        self.duration = float(duration)
+        self.life = 0.0
+        self.sweep = float(sweep)
+        self.aim_pos = Vector2(aim_pos) if aim_pos is not None else (
+            target.pos.copy() if target is not None and hasattr(target, "pos") else Vector2(origin))
+        self.shield_break = shield_break
+        self.armor_break = armor_break
+        self.dtype = dtype
+        self.damage_total = float(damage_total)
+        self.tick_charge = 0.0
+        self.tick_interval = 0.075
+        self.hit_pos = None
+        self.end = Vector2(origin)
+        self.phase = random.uniform(0.0, math.tau)
+        self.width = float(self.spec.get("width", 3.0))
+
+    def origin_from(self, source):
+        d = Vector2(math.cos(self.angle), math.sin(self.angle))
+        base_r = getattr(source, "radius", 12)
+        return source.pos + d * (base_r + 4)
 
 
 class Flare:
@@ -4353,6 +5086,13 @@ class BallisticWeapon:
         self.splash = cfg["splash"]; self.burst = cfg.get("burst", 1)
         self.bullet_shape = cfg["bullet_shape"]; self.bullet_color = cfg["bullet_color"]
         self.bullet_size = cfg["bullet_size"]
+        self.bullet_style = cfg.get("bullet_style", cfg["bullet_shape"])
+        self.is_missile = self.bullet_style == "missile"
+        self.beam_kind = kind if kind in BEAM_KINDS else None
+        self.beam = None
+        self.launch_side = 1.0
+        self.slow = cfg.get("slow", 0.0)
+        self.vs_air = cfg.get("vs_air", False)
         self.recoil_max = cfg["recoil"]; self.kick = cfg["kick"]
         self.ricochet = cfg["ricochet"]
         self.dtype = cfg.get("dtype", "energy")
@@ -4394,6 +5134,14 @@ class EnemyWeapon:
         self.bullet_shape = cfg["bullet_shape"]
         self.bullet_color = cfg["bullet_color"]
         self.bullet_size = cfg["bullet_size"]
+        self.bullet_style = cfg.get("bullet_style", cfg["bullet_shape"])
+        self.is_missile = self.bullet_style == "missile"
+        self.beam_kind = kind if kind in BEAM_KINDS else None
+        self.beam = None
+        self.launch_side = 1.0
+        self.slow = cfg.get("slow", 0.0)
+        self.vs_air = cfg.get("vs_air", False)
+        self.aim_angle = 0.0
         self.ricochet = cfg["ricochet"]
         self.dtype = cfg.get("dtype", "energy")
         self.cd = random.uniform(0.3, 1.0)
@@ -5239,6 +5987,8 @@ class Colony:
         self.turrets = []            # 弹幕炮台硬点 {ang, cd}
         self.main_guns = []          # 主炮 {wid, cd}
         self.station_lv = -1         # 上次同步炮台时的空间站等级
+        self.self_guns = []          # 城区自卫炮台 {ang, cd}
+        self._self_gun_n = -1        # 上次同步自卫炮台时的数量
         self.pd_cd = 0.0
         self.defense_cd = 0.0
         self.income_timer = 0.0
@@ -5254,6 +6004,11 @@ class Colony:
         self.salvage_total = 0.0
         self.miner_cd = 0.0
         self.salvage_cd = 0.0
+        # 最近一轮贸易的进出口统计（每轮生产结算开头清零，UI 用箭头显示）
+        self.trade_in = {rid: 0.0 for rid in COLONY_RES_ORDER}
+        self.trade_out = {rid: 0.0 for rid in COLONY_RES_ORDER}
+        self.last_import = 0.0
+        self.last_export = 0.0
         # 核战争：战略发射井弹头、社会安定度、自动补弹 / 避难倒计时
         self.silo_ammo = 0
         self.stability = 1.0
@@ -5263,6 +6018,7 @@ class Colony:
         # 核战争姿态 C5–C1：None = 自动；手动覆盖时存 C5..C1（可提前切/不切）
         self.posture_override = None
         self.nuke_hit_t = -9999.0          # 最近一次被核爆命中的时刻
+        self.last_hit_t = -9999.0          # 最近一次本体（结构）被实际攻击的时刻
 
     @property
     def level_spec(self):
@@ -5373,6 +6129,7 @@ class Colony:
                 "stability": round(float(getattr(self, "stability", 1.0)), 3),
                 "posture_override": getattr(self, "posture_override", None),
                 "nuke_hit_t": round(float(getattr(self, "nuke_hit_t", -9999.0)), 2),
+                "last_hit_t": round(float(getattr(self, "last_hit_t", -9999.0)), 2),
                 "salvage_total": round(float(getattr(self, "salvage_total", 0.0)), 1),
                 # 生活水平 / 后勤战备：读档后不必等下一轮 30s 结算就能显示正确状态
                 "production": dict(getattr(self, "production", {}) or {}),
@@ -5443,6 +6200,7 @@ class Colony:
         if c.posture_override not in COLONY_POSTURE_CFG["order"]:
             c.posture_override = None
         c.nuke_hit_t = float(d.get("nuke_hit_t", -9999.0))
+        c.last_hit_t = float(d.get("last_hit_t", -9999.0))
         c.unpaid = int(d.get("unpaid", 0))
         c.salvage_total = float(d.get("salvage_total", 0.0) or 0.0)
         prod = d.get("production")
@@ -5645,6 +6403,12 @@ COLONY_CITY_FIDS = (
     "shelter", "reserve", "backup_cmd",
 )
 
+# 城区外轮廓的居住区波瓣：始终 >=1，保证外圈最低半径仍覆盖全部工业，
+# 但在不同方向可以向外长出明显不规则的城区臂。
+COLONY_HOUSING_LOBE_TERMS = ((1, 0.34), (2, 0.26), (3, 0.17),
+                             (5, 0.10), (7, 0.05))
+COLONY_HOUSING_LOBE_MAX = 1.0 + sum(a for _, a in COLONY_HOUSING_LOBE_TERMS)
+
 # 城区肌理配色：居住 / 工业 / 物流 / 绿地 / 铁路 / 公交 / 市政
 COLONY_FABRIC_COL = {
     "res": (126, 148, 170),
@@ -5665,11 +6429,11 @@ COLONY_FABRIC_COL = {
 COLONY_TERRITORY_CFG = {
     "segments": 180,             # 每个行政区的边界采样数
     "weight_scale": 300.0,       # 半径差换算成势力权重（越大殖民地越占优）
-    "min_base": 0.60,            # 不规则包络的最小半径（相对领地半径）
-    "max_base": 1.42,            # 不规则包络的最大半径（相对领地半径）
+    "min_base": 0.48,            # 不规则包络的最小半径（相对领地半径）
+    "max_base": 1.56,            # 不规则包络的最大半径（相对领地半径）
     "jag_knots": 34,             # 折线式锯齿控制点数量（更像行政区划折线）
-    "jag_amp": 0.085,            # 锯齿控制点半径扰动幅度
-    "warp_amp": 0.075,           # 全局域扭曲幅度（相对平均领地半径）
+    "jag_amp": 0.11,             # 锯齿控制点半径扰动幅度
+    "warp_amp": 0.11,            # 全局域扭曲幅度（相对平均领地半径）
     "adjacency_gap": 0.06,       # 领地半径之和外扩这个比例视为“相邻”
     "contact_deg": 14.0,         # 相邻区内完全贴合的方向半角
     "taper_deg": 40.0,           # 相邻区过渡到自然轮廓的方向半角
@@ -7919,6 +8683,7 @@ class Game:
         self.player = Player((0, 0))
         self.player.control_mode = getattr(self, "control_mode", "ship")
         self.enemies = []; self.projectiles = []; self.gems = []
+        self.beams = []
         self.particles = []; self.orb_positions = []
         self.flares = []; self.enemy_missiles = []; self.frags = []; self.ricochets = []
         self.time = 0.0; self.kills = 0; self.spawn_timer = 5.0
@@ -7934,7 +8699,7 @@ class Game:
         self.hp_hist = []
         self.next_hunt_time = PHASES[2]["t"]
         self.next_blockade_time = PHASES[BLOCKADE_CFG["phase"]]["t"]
-        self.next_interceptor_time = PHASES[2]["t"] + 90.0
+        self.next_interceptor_time = PHASES[INTERCEPTOR_CFG["phase"]]["t"] + 60.0
         self.threat = {"level": 0, "suspend": 0.0, "kill_window": 0,
                        "kill_timer": 0.0, "last_kill_count": 0, "recent": 0.0}
         self.camera = Vector2(0, 0); self.shake = 0.0
@@ -7957,7 +8722,14 @@ class Game:
         self.learn = {"t": 0.0, "dmg": {}, "dist_sum": 0.0, "dist_n": 0, "hits": 0,
                       "close_dmg": 0.0, "kills": 0,
                       "beliefs": {"kite": 0.5, "brawler": 0.0, "burst": 0.0},
-                      "doctrine": ("SCREEN", "LINE"), "last_switch": -999.0, "version": 0}
+                      "doctrine": ("PLAYER_FIRST", "SCREEN", "LINE"),
+                      "last_switch": -999.0, "version": 0}
+        # AI 策略运行时状态（P1/P2）：A 参数快照、指挥预算、情报宽限计时
+        self.ai_params = dict(AI_POLICY_PARAMS)
+        self.ai_budget = float(AI_POLICY_PARAMS.get("budget_start", 2.0))
+        self._intel_lost_t = 0.0
+        if AIPOLICY.enabled:
+            AIPOLICY.apply_params(self)
         self.perimeter = {
             "active": False, "center": Vector2(0, 0), "level": 0,
             "alert": 0.0, "hold": 0.0, "built": False,
@@ -7992,7 +8764,7 @@ class Game:
         self.hp_hist = []
         self.next_hunt_time = PHASES[2]["t"]
         self.next_blockade_time = PHASES[BLOCKADE_CFG["phase"]]["t"]
-        self.next_interceptor_time = PHASES[2]["t"] + 90.0
+        self.next_interceptor_time = PHASES[INTERCEPTOR_CFG["phase"]]["t"] + 60.0
         # ---- 本局统计（结算 S1）：击杀分类 / 峰值威胁 / 死因 ----
         self.run_stats = {"kill_by_kind": {}, "threat_peak": 0,
                           "death_dtype": None, "death_src": None}
@@ -8811,6 +9583,10 @@ class Game:
                 self.arty_shells.append(ArtyShell(
                     e.pos, lead, cfg["shell_damage"] * e.dmg_scale,
                     cfg["shell_radius"], cfg["shell_flight"]))
+                # 与炮兵开火音效保持一致
+                self.sound.play_pick("wpn_guns",
+                                     ["artillery-shoots-1.ogg", "artillery-shoots-2.ogg"],
+                                     0.62, 0.22)
                 e.spg_state = "reload"; e.spg_timer = cfg["reload_time"]
         elif state == "reload":
             if timer <= 0:
@@ -9395,31 +10171,54 @@ class Game:
         return False
 
     def ensure_mobile_launchers(self):
-        """按殖民地车库同步移动发射车（每座车库 1 辆，位置是瞬态）。"""
+        """按殖民地车库同步移动发射车（每座车库可刷新多辆，位置是瞬态）。"""
         if not hasattr(self, "mobile_launchers"):
             self.mobile_launchers = []
-        valid = {}
+        cfg = MOBILE_LAUNCHER_CFG
+        per = max(1, int(cfg.get("per_garage", 1)))
+        want = {}
         for c in self.colonies:
             if c.hp <= 0 or getattr(c, "lost", False):
                 continue
-            if c.facilities.get("launcher_garage", 0) > 0:
-                valid[c.uid] = c
+            lv = int(c.facilities.get("launcher_garage", 0))
+            if lv > 0:
+                want[c.uid] = max(1, lv) * per
         keep = []
+        have = {}
+        used_uids = set()
         for l in self.mobile_launchers:
             uid = int(l.get("colony_uid", 0))
-            if uid in valid:
-                keep.append(l)
-        have = {int(l.get("colony_uid", 0)) for l in keep}
-        for uid, c in valid.items():
-            if uid in have:
+            if uid not in want or have.get(uid, 0) >= want[uid]:
                 continue
-            ang = random.uniform(0, math.tau)
-            keep.append({
-                "uid": uid, "colony_uid": uid,
-                "pos": c.pos + Vector2(math.cos(ang), math.sin(ang))
-                * (c.radius() + MOBILE_LAUNCHER_CFG["orbit_radius"]),
-                "ammo": 1, "reload_t": 0.0,
-            })
+            luid = int(l.get("uid", 0))
+            if luid <= 0 or luid in used_uids:
+                luid = uid * 1000 + have.get(uid, 0)
+                while luid in used_uids:
+                    luid += 1
+                l["uid"] = luid
+            used_uids.add(luid)
+            have[uid] = have.get(uid, 0) + 1
+            keep.append(l)
+        for c in self.colonies:
+            uid = c.uid
+            if uid not in want:
+                continue
+            total = want[uid]
+            slot = have.get(uid, 0)
+            while slot < total:
+                luid = uid * 1000 + slot
+                while luid in used_uids:
+                    luid += 1
+                used_uids.add(luid)
+                ang = math.tau * slot / max(1, total) + random.uniform(-0.25, 0.25)
+                keep.append({
+                    "uid": luid, "colony_uid": uid,
+                    "pos": c.pos + Vector2(math.cos(ang), math.sin(ang))
+                    * (c.radius() + cfg["orbit_radius"]),
+                    "ammo": 1, "reload_t": 0.0,
+                })
+                slot += 1
+            have[uid] = slot
         self.mobile_launchers = keep
 
     def update_mobile_launchers(self, dt):
@@ -10363,8 +11162,8 @@ class Game:
         """威胁等级：时间打底 + 滚动击杀热度 + 战场压力；**只升不降**。
 
         强玩家不该靠"杀得快"把难度按下去（旧版 30 杀 -1 级），所以移除降级；
-        时间项封顶（time_level_cap），4 级以上必须靠热度与场面压力挣；
-        等级上限 10，后期不再 5 级封顶。
+        时间项封顶（time_level_cap），更高级只能靠热度与场面压力挣；
+        等级上限 5（难度下调）。
         """
         th = self.threat
         delta = self.kills - th["last_kill_count"]
@@ -11128,11 +11927,12 @@ class Game:
         return counts
 
     def colony_fleet_size(self, c):
-        """本殖民地巡逻队总部当前在编的舰船数。"""
-        return sum(1 for a in self.allies if getattr(a, "home_colony", None) is c)
+        """本殖民地巡逻队总部当前在编的巡逻舰数（武库舰不占名额）。"""
+        return sum(1 for a in self.allies if getattr(a, "home_colony", None) is c
+                   and getattr(a, "kind", "") != "arsenal")
 
     def colony_fleet_room(self, c):
-        """本殖民地还能再编入多少巡逻舰。
+        """本殖民地还能再编入多少巡逻舰（武库舰不占名额）。
 
         每座总部都有自己的驻军额度（max_ships_per_colony），只有全场总数
         超过上限时才受限，因此靠后的殖民地不会被前面的舰队"挤掉"名额。
@@ -11142,7 +11942,9 @@ class Game:
         # 全局名额按殖民地数量摊平：殖民地越多，单座总部的编制越小，
         # 但每座总部至少能分到 2 艘——保证"所有总部的舰队都会刷新"。
         per_eff = max(2, min(per, PATROL_CFG["max_ships"] // n))
-        free = max(0, PATROL_CFG["max_ships"] - len(self.allies))
+        regular = sum(1 for a in self.allies
+                      if getattr(a, "kind", "") != "arsenal")
+        free = max(0, PATROL_CFG["max_ships"] - regular)
         return max(0, min(per_eff - self.colony_fleet_size(c), free))
 
     def spawn_patrol_fleet(self, c=None):
@@ -11188,9 +11990,18 @@ class Game:
             # 插在编队前排，避免舰位上限裁剪时被挤掉
             roster.insert(1 if roster and roster[0] == "carrier" else 0, "arsenal")
         room = self.colony_fleet_room(c)
-        if room <= 0:
+        # 武库舰不占巡逻队名额：从编队里单独拆出，不参与 room 裁剪；
+        # 每座殖民地只保留一艘，避免额外名额被反复刷出。
+        has_arsenal = any(getattr(a, "kind", "") == "arsenal"
+                          and getattr(a, "home_colony", None) is c
+                          for a in self.allies)
+        arsenal_units = [u for u in roster if u == "arsenal"]
+        if has_arsenal:
+            arsenal_units = []
+        regular_units = [u for u in roster if u != "arsenal"][:max(0, room)]
+        if not arsenal_units and not regular_units:
             return
-        roster = roster[:room]
+        roster = arsenal_units + regular_units
         self._fleet_seq = getattr(self, "_fleet_seq", 0) + 1
         fid = self._fleet_seq
         qs = PATROL_CFG["quality_stat"]
@@ -12744,28 +13555,40 @@ class Game:
         self._freighter_routes = self._shipping_routes()
 
     def _freighter_deliver(self, freighter, dst, src):
-        """商船到港：把货源地的原料搬一点进目的地，顺带抽税。"""
+        """商船到港：按目的港缺口搬运，来源只出手超过自身需求的余量。"""
         fcfg = COLONY_LINK_CFG["freighter"]
         # 目的港被辐射污染：无法卸货（阻断补给）
         if (self.colony_radiation_strength(dst)
                 >= RADIATION_CFG["delivery_block_strength"]):
             return
         moved = 0.0
+        src_need = self.colony_trade_needs(src)
+        dst_need = self.colony_trade_needs(dst)
+        cap = COLONY_CFG["stock_cap"]
         for rid in COLONY_RES_ORDER:
-            surplus = src.stock.get(rid, 0.0) - COLONY_CFG["stock_cap"] * 0.25
-            if surplus <= 0:
+            target = min(cap, dst_need.get(rid, 0.0)
+                         * COLONY_TRADE_CFG["need_buffer"])
+            room = target - dst.stock.get(rid, 0.0)
+            if room <= 0.0:
                 continue
-            take = min(surplus, fcfg["cargo"] - moved)
-            if take <= 0:
+            keep = max(src_need.get(rid, 0.0) * COLONY_TRADE_CFG["need_buffer"],
+                       cap * COLONY_TRADE_CFG["reserve_frac"])
+            surplus = src.stock.get(rid, 0.0) - keep
+            if surplus <= 0.0:
+                continue
+            take = min(surplus, room, fcfg["cargo"] - moved)
+            if take <= 0.0:
                 break
             src.stock[rid] = max(0.0, src.stock.get(rid, 0.0) - take)
-            dst.stock[rid] = min(COLONY_CFG["stock_cap"],
-                                 dst.stock.get(rid, 0.0) + take)
+            dst.stock[rid] = min(cap, dst.stock.get(rid, 0.0) + take)
+            dst.trade_in[rid] = getattr(dst, "trade_in", {}).get(rid, 0.0) + take
+            src.trade_out[rid] = getattr(src, "trade_out", {}).get(rid, 0.0) + take
             moved += take
             if moved >= fcfg["cargo"]:
                 break
         if moved > 0:
-            dst.last_import = moved
+            dst.last_import = getattr(dst, "last_import", 0.0) + moved
+            src.last_export = getattr(src, "last_export", 0.0) + moved
 
     def _shipping_routes(self):
         """当前所有通航航线（按殖民地 uid 去重）。"""
@@ -13190,15 +14013,15 @@ class Game:
         for link in c.links:
             comp += 0.05 * link["flow"]
         comp = clamp(comp, -0.45, 0.45)
-        # 周围环境：敌人在领地附近时人口外逃（压力比饥荒轻，避免长期负增长）
+        # 周围环境：敌人在防区附近或交战时只会压低人口增长，正常供给下仍能缓慢增长。
         safety = 1.0
         reach = c.radius() * 0.8
         for e in self.enemies:
             if not e.dead and e.pos.distance_to(c.pos) < reach:
-                safety = -0.15
+                safety = min(safety, cfg["combat_growth_near"])
                 break
         if c.alert > 0:
-            safety = min(safety, -0.20)
+            safety = min(safety, cfg["combat_growth_alert"])
         res_lv = int(c.facilities.get("reserve", 0))
         res_mit = NUCLEAR_CFG["reserve_famine_mitigation"][min(3, max(0, res_lv))]
         food_f = 1.0 if not c.famine else (
@@ -13222,13 +14045,32 @@ class Game:
         # 殖民地姿态：配给 / 疏散 / 掩体化会压低出生与迁入
         posture_f = float(self.colony_posture_info(c)[1]["pop_growth"])
         growth = raw * living_f * rad_f * posture_f
-        # 把净变化拆成出生/迁入（增长）与死亡/迁出（减少），生活水平同时作用于两侧。
+        # 把净变化拆成出生/迁入（增长）与死亡/迁出（减少）。
+        # 死亡只来自殖民本体遭到实际攻击；只有一座殖民地时无处可迁，不会迁出。
         if growth >= 0:
             c.pop_flows = {"出生": growth * 0.55, "迁入": growth * 0.45,
                            "死亡": 0.0, "迁出": 0.0}
         else:
-            c.pop_flows = {"出生": 0.0, "迁入": 0.0,
-                           "死亡": growth * 0.55, "迁出": growth * 0.45}
+            window = cfg["under_attack_window"]
+            attacked = (self.time - float(getattr(c, "last_hit_t", -9999.0)) <= window
+                        or self.time - float(getattr(c, "nuke_hit_t", -9999.0)) <= window)
+            alive = [o for o in self.colonies
+                     if o.hp > 0 and not getattr(o, "lost", False)]
+            can_emigrate = len(alive) > 1
+            if not attacked and not can_emigrate:
+                # 既没被攻击又无处可迁：不产生死亡或迁出，人口保持稳定。
+                growth = 0.0
+                c.pop_flows = {"出生": 0.0, "迁入": 0.0,
+                               "死亡": 0.0, "迁出": 0.0}
+            elif attacked and not can_emigrate:
+                c.pop_flows = {"出生": 0.0, "迁入": 0.0,
+                               "死亡": growth, "迁出": 0.0}
+            elif attacked:
+                c.pop_flows = {"出生": 0.0, "迁入": 0.0,
+                               "死亡": growth * 0.55, "迁出": growth * 0.45}
+            else:
+                c.pop_flows = {"出生": 0.0, "迁入": 0.0,
+                               "死亡": 0.0, "迁出": growth}
         c.pop_factors = {
             "交通": acc_f - 1.0,
             "环境": env - 1.0,
@@ -13353,29 +14195,80 @@ class Game:
     # --------------------------------------------------------
     #  生产链：先本地库存，再从交通网络进口；缺料即停产
     # --------------------------------------------------------
+    def colony_trade_needs(self, c):
+        """估算下一轮本地需求：工业投入 + 人口消耗 + 巡逻燃料。"""
+        needs = {rid: 0.0 for rid in COLONY_RES_ORDER}
+        for fid, lv in (c.facilities or {}).items():
+            if lv <= 0:
+                continue
+            recipe = COLONY_PRODUCTION.get(fid)
+            if not recipe:
+                continue
+            variants = recipe.get("variants")
+            blocks = variants if variants else (recipe,)
+            for block in blocks:
+                for rid, amt in (block.get("in") or {}).items():
+                    needs[rid] = needs.get(rid, 0.0) + float(amt) * float(lv)
+        for rid, amt in self.colony_pop_demands(c).items():
+            needs[rid] = needs.get(rid, 0.0) + float(amt)
+        if c.facilities.get("patrol", 0) > 0:
+            own = [a for a in getattr(self, "allies", ())
+                   if getattr(a, "home_colony", None) is c]
+            needs["fuel"] += len(own) * PATROL_CFG["fuel_per_ship_tick"]
+        return needs
+
+    def colony_trade_keep(self, c, rid, needs=None):
+        """本地应当保留的数量：下一轮需求 + 缓冲，且不低于最低库存线。"""
+        if needs is None:
+            needs = self.colony_trade_needs(c)
+        return max(float(needs.get(rid, 0.0)) * COLONY_TRADE_CFG["need_buffer"],
+                   COLONY_CFG["stock_cap"] * COLONY_TRADE_CFG["reserve_frac"])
+
+    def colony_trade_tick(self, c):
+        """本轮生产前按本地需求进口；出口由其它殖民地按需求和余量自动拉取。"""
+        if c.hp <= 0 or getattr(c, "offline", False) or getattr(c, "lost", False):
+            return
+        needs = self.colony_trade_needs(c)
+        cap = COLONY_CFG["stock_cap"]
+        for rid, need in needs.items():
+            if need <= 0:
+                continue
+            target = min(cap, need * COLONY_TRADE_CFG["need_buffer"])
+            have = c.stock.get(rid, 0.0)
+            if have < target - 1e-6:
+                self.colony_import(c, rid, target - have)
+
     def colony_import(self, c, res, amount):
-        """从有存量的邻接殖民地调货；单条链路每 30 秒最多搬运 import_rate。"""
+        """从有富余的邻接殖民地调货；来源只出口超出自身需求与保留线的部分。"""
         if amount <= 0:
             return 0.0
+        room = COLONY_CFG["stock_cap"] - c.stock.get(res, 0.0)
+        if room <= 0:
+            return 0.0
+        amount = min(amount, room)
         moved = 0.0
-        reserve = COLONY_CFG["stock_cap"] * 0.02
         for link in c.links:
             if moved >= amount:
                 break
             partner = self.colony_by_uid(link["to"])
             if partner is None or partner.hp <= 0:
                 continue
-            surplus = partner.stock.get(res, 0.0) - reserve
-            if surplus <= 0:
+            surplus = (partner.stock.get(res, 0.0)
+                       - self.colony_trade_keep(partner, res))
+            if surplus <= 0.0:
                 continue
             trade_mult = min(float(self.colony_posture_info(c)[1]["trade"]),
                              float(self.colony_posture_info(partner)[1]["trade"]))
-            cap = COLONY_CFG["import_rate"] * link["flow"] * trade_mult
+            cap = COLONY_CFG["import_rate"] * self.link_eff(link) * trade_mult
             take = min(amount - moved, surplus, cap)
-            if take <= 0:
+            if take <= 0.0:
                 continue
-            partner.stock[res] -= take
+            partner.stock[res] = max(0.0, partner.stock.get(res, 0.0) - take)
             c.stock[res] = c.stock.get(res, 0.0) + take
+            c.trade_in[res] = getattr(c, "trade_in", {}).get(res, 0.0) + take
+            partner.trade_out[res] = getattr(partner, "trade_out", {}).get(res, 0.0) + take
+            c.last_import = getattr(c, "last_import", 0.0) + take
+            partner.last_export = getattr(partner, "last_export", 0.0) + take
             moved += take
         return moved
 
@@ -13429,6 +14322,10 @@ class Game:
     def colony_production_tick(self, c):
         """每 30 秒结算一次：先扣维护费（欠费停摆），再按配方消耗原料产出成品。"""
         c.production = {}
+        c.trade_in = {rid: 0.0 for rid in COLONY_RES_ORDER}
+        c.trade_out = {rid: 0.0 for rid in COLONY_RES_ORDER}
+        c.last_import = 0.0
+        c.last_export = 0.0
         if getattr(c, "lost", False):
             c.offline = True
             c.last_income = 0.0
@@ -13449,6 +14346,8 @@ class Game:
                     c.last_income = 0.0
                     return
         cap = COLONY_CFG["stock_cap"]
+        # 生产前按本地需求进口；来源只出口超出自身需求和保留线的库存。
+        self.colony_trade_tick(c)
         for fid, lv in c.facilities.items():
             spec = COLONY_CFG["facilities"].get(fid, {})
             recipe = spec.get("production")
@@ -13949,6 +14848,7 @@ class Game:
             return
         c.calm = 0.0
         c.alert = max(c.alert, 3.0)
+        c.last_hit_t = self.time
         hit_pos = Vector2(from_pos) if from_pos is not None else c.pos
         if c.shield > 0:
             mult = DTYPE_SHIELD.get(dtype, 1.0)
@@ -14573,6 +15473,58 @@ class Game:
             pr.vs_air = True
             self.projectiles.append(pr)
 
+    def colony_self_gun_count(self, c):
+        """城区自卫炮台：基础 2 座，随开发等级与人口增加，不依赖空间站。"""
+        cfg = COLONY_SELF_DEFENSE_CFG
+        if c.hp <= 0 or getattr(c, "lost", False):
+            return 0
+        dev = max(1, int(getattr(c, "dev", 1) or 1))
+        pop = max(0.0, float(getattr(c, "pop", 0.0) or 0.0))
+        n = (cfg["base"] + cfg["per_dev"] * (dev - 1)
+             + cfg["per_pop"] * int(pop // cfg["pop_step"]))
+        return max(0, min(cfg["max_guns"], n))
+
+    def _sync_colony_self_guns(self, c):
+        n = self.colony_self_gun_count(c)
+        if (len(getattr(c, "self_guns", [])) == n
+                and getattr(c, "_self_gun_n", -1) == n):
+            return
+        old = list(getattr(c, "self_guns", []))
+        phase = (getattr(c, "uid", 0) * 0.73) % math.tau if n else 0.0
+        guns = []
+        for i in range(n):
+            # 炮位绕核心均匀分布；相位随殖民地 UID 变化，避免所有城看起来一样。
+            ang = phase + math.tau * i / n
+            cd = (old[i]["cd"] if i < len(old) else
+                  COLONY_SELF_DEFENSE_CFG["init_cd"] + (i % 4) * 0.08)
+            guns.append({"ang": ang, "cd": cd})
+        c.self_guns = guns
+        c._self_gun_n = n
+
+    def update_colony_self_defense(self, c, dt):
+        """城区自卫炮台：不占设施槽、不用补给，优先打最近目标。"""
+        self._sync_colony_self_guns(c)
+        cfg = COLONY_SELF_DEFENSE_CFG
+        if c.hp <= 0 or getattr(c, "lost", False):
+            return
+        dev = max(1, int(getattr(c, "dev", 1) or 1))
+        reach = cfg["range"] + cfg["range_per_dev"] * (dev - 1)
+        for gun in c.self_guns:
+            gun["cd"] = max(0.0, gun["cd"] - dt)
+        cands = sorted((e for e in self.enemies if not e.dead
+                        and e.pos.distance_to(c.pos) <= reach),
+                       key=lambda e: e.pos.distance_squared_to(c.pos))[:cfg["max_targets"]]
+        if not cands:
+            return
+        power = 1.0 + self.colony_heavy_weapons_bonus(c)
+        for i, gun in enumerate(c.self_guns):
+            if gun["cd"] > 0:
+                continue
+            tgt = cands[i % len(cands)]
+            origin = c.pos + Vector2(math.cos(gun["ang"]), math.sin(gun["ang"])) * (c.radius() * 0.38)
+            self.station_fire(origin, cfg["weapon"], tgt, cfg["damage_mult"] * power)
+            gun["cd"] = cfg["reload"] / max(0.55, power)
+
     def update_colony(self, dt):
         # 交通网络先走一步：商船移动、航线封锁度更新，巡逻队随后据此护航
         self.update_freighters(dt)
@@ -14635,6 +15587,8 @@ class Game:
         self.update_station_hangar(c, dt)
         # ---- 地面防御系统：反导 + 防空 ----
         self.update_ground_defense(c, dt)
+        # ---- 殖民地本体自卫炮台：没有空间站也会还手 ----
+        self.update_colony_self_defense(c, dt)
         # ---- 敌人撤退后：空间站自修 + 护盾回充 ----
         if c.calm >= sc["repair_delay"]:
             if c.hp < c.max_hp:
@@ -14661,8 +15615,10 @@ class Game:
         self.save_game(silent=True)
 
     def save_game(self, silent=False):
-        if self.state not in ("playing", "shop", "menu", "nuke", "network"): return False
-        if self.state == "menu" and not self.can_continue: return False
+        if self.state == "menu":
+            if not self.can_continue: return False
+        elif self.state not in SAVEABLE_STATES:
+            return False
         try:
             data = {"version": SAVE_VERSION, "difficulty": self.option_index,
                     "time": self.time, "kills": self.kills,
@@ -14726,7 +15682,10 @@ class Game:
         self.reset_world()
         if data.get("learn"):
             self.learn.update(data["learn"])
-            self.learn["doctrine"] = tuple(self.learn.get("doctrine", ("SCREEN", "LINE")))
+            _doc = tuple(self.learn.get("doctrine", ("PLAYER_FIRST", "SCREEN", "LINE")))
+            if len(_doc) == 2:
+                _doc = ("PLAYER_FIRST",) + _doc
+            self.learn["doctrine"] = _doc
         self.option_index = data.get("difficulty", 1)
         self.time = data.get("time", 0.0); self.kills = data.get("kills", 0)
         self.next_boss_time = data.get("next_boss_time", BALANCE["boss_interval"])
@@ -14904,7 +15863,7 @@ class Game:
             self.console.open_panel()
             return True
         if event.type == pygame.QUIT:
-            if self.state in ("playing", "shop", "nuke", "network"): self.save_game(silent=True)
+            self.save_game(silent=True)
             return False
         if self.show_options and self.state != "menu":
             self._handle_menu_event(event)
@@ -16712,6 +17671,13 @@ class Game:
                 target = 1.0 if i == self.menu_index else 0.0
                 self.menu_sel[i] += (target - self.menu_sel[i]) * min(1, 14 * dt)
             return
+        # 自动存档：所有可存档状态（含殖民地/生产/装配等界面与暂停期间）都计时，
+        # 不再只在 playing 状态里触发。
+        if self.state in SAVEABLE_STATES:
+            self.autosave_timer -= dt
+            if self.autosave_timer <= 0:
+                self.autosave_timer = BALANCE["autosave_interval"]
+                self.save_game(silent=False)
         # 生产 / 施工按真实时间推进：即使停留在生产、装配、殖民地等界面也会继续。
         # playing 状态由 update_playing 推进生产，避免重复计时。
         if not self.paused and self.state not in ("playing", "dead", "menu", "database"):
@@ -16765,9 +17731,6 @@ class Game:
             p.shield = min(p.max_shield, p.shield + p.shield_regen * dt)
             if not was_full and p.shield >= p.max_shield - 1e-6:
                 self.sound.play("shields/shields_up_large.ogg", 0.8, 1.0)
-        self.autosave_timer -= dt
-        if self.autosave_timer <= 0:
-            self.autosave_timer = BALANCE["autosave_interval"]; self.save_game(silent=False)
         self.update_radar(dt); self.update_rwr(dt)
         self.update_flares(dt); self.update_enemy_missiles(dt)
         self.update_defense_laser(dt)
@@ -16840,7 +17803,7 @@ class Game:
             self.director_spawn()
         # 阶段 P2 起：定期派猎杀队直奔玩家
         if self.phase >= 2 and self.time >= self.next_hunt_time:
-            self.next_hunt_time = self.time + 90.0
+            self.next_hunt_time = self.time + 150.0      # 难度下调：原 90 秒
             self.spawn_hunt_squad()
         if self.time >= self.next_blockade_time:
             self.next_blockade_time = self.time + BLOCKADE_CFG["interval"]
@@ -16867,7 +17830,7 @@ class Game:
         self.update_melee(dt)
         self.update_ballistic(dt)
         self.update_squads(dt)
-        self.update_enemies(dt); self.update_projectiles(dt); self.update_arty_shells(dt)
+        self.update_enemies(dt); self.update_beams(dt); self.update_projectiles(dt); self.update_arty_shells(dt)
         self.update_orbs(dt); self.update_aura(dt)
         self.update_gems(dt); self.cleanup()
 
@@ -17028,7 +17991,7 @@ class Game:
         if len(self.enemies) >= SPAWN["max_enemies"]:
             return
         mark = len(self.enemies)
-        size = 3 + (1 if self.phase >= 2 else 0)
+        size = 1 + (1 if self.phase >= 2 else 0)      # 难度下调：原 3 + (1 if phase>=2)
         self.spawn_patrol_squad(size)
         p = self.player.pos
         escorts = []
@@ -17109,9 +18072,12 @@ class Game:
         sq.add(e)
         # 新队沿用当前战术（学习结果），而不是永远从 SCREEN/LINE 起手
         if getattr(self, "learn", None):
-            doc = self.learn.get("doctrine", ("SCREEN", "LINE"))
-            sq.state = doc[0]
-            sq.drill = doc[1]
+            doc = self.learn.get("doctrine", ("PLAYER_FIRST", "SCREEN", "LINE"))
+            if len(doc) == 3:
+                sq.target_priority, sq.state, sq.drill = doc[0], doc[1], doc[2]
+            elif len(doc) == 2:
+                sq.target_priority, sq.state, sq.drill = "PLAYER_FIRST", doc[0], doc[1]
+            sq.local_action = "ADVANCE"
         self.squads.append(sq)
         # 清理被并空的小队，避免列表里留下空壳
         self.squads = [s for s in self.squads if s.members]
@@ -17171,6 +18137,18 @@ class Game:
         if role == "support":
             e.rearm = True
             e.rearm_t = 0.0
+            return
+        # 公平性护栏（A 参数 overrun_cohesion）：队伍完整度过低时弹尽不自杀式突脸，退回再武装
+        P = getattr(self, "ai_params", None) or AI_POLICY_PARAMS
+        sq = None
+        fid = getattr(e, "fleet_id", None)
+        for s in getattr(self, "squads", []):
+            if fid is not None and getattr(s, "fleet_id", None) == fid:
+                sq = s
+                break
+        if sq is not None and getattr(sq, "cohesion", 1.0) < P.get("overrun_cohesion", 0.0):
+            e.rearm = True
+            e.rearm_t = 0.0
         else:
             e.overrun = True
 
@@ -17187,11 +18165,23 @@ class Game:
             draw_text(surf, f"AI kite={b['kite']:.2f} brawl={b['brawler']:.2f} "
                             f"burst={b['burst']:.2f} doc={L['doctrine']}",
                       FONT_S, (0, 220, 255), 20, 112)
+            if AI_POLICY_ON and AIPOLICY.enabled:
+                try:
+                    idx, buckets, mask = ai_policy_state(self)
+                    qsrc = "q" if str(idx) in AIPOLICY.q else "prior"
+                    cur = AIPolicy._norm_cur(L.get("doctrine"))
+                    draw_text(surf, f"AI policy {cur[0]}/{cur[1]}/{cur[2]} "
+                                    f"budget={getattr(self, 'ai_budget', 0.0):.2f} "
+                                    f"idx={idx} src={qsrc} mask={mask}",
+                              FONT_S, (0, 220, 255), 20, 130)
+                except Exception:
+                    pass
         for sq in getattr(self, "squads", []):
             ax, ay = self.world_to_screen(sq.anchor, cam, zoom)
             pygame.draw.circle(surf, (0, 220, 255), (int(ax), int(ay)), 6, 1)
-            draw_text(surf, f"S{sq.id}:{sq.state}/{sq.drill}", FONT_S, (0, 220, 255),
-                      int(ax) + 8, int(ay) - 8)
+            draw_text(surf, f"S{sq.id}:{getattr(sq, 'target_priority', 'PLAYER_FIRST')[:6]}/"
+                            f"{sq.state}/{sq.drill}/{getattr(sq, 'local_action', 'ADVANCE')}",
+                      FONT_S, (0, 220, 255), int(ax) + 8, int(ay) - 8)
             for e in sq.alive():
                 ex, ey = self.world_to_screen(e.pos, cam, zoom)
                 tgt = getattr(e, "ai_target", None)
@@ -17225,6 +18215,13 @@ class Game:
         L = getattr(self, "learn", None)
         if L is None:
             return
+        if AI_POLICY_ON and AIPOLICY.enabled and dt > 0.0:
+            P = AI_POLICY_PARAMS
+            sup = 1.0 if ai_support_online(self) else 0.5
+            self.ai_budget = min(
+                float(P.get("budget_cap", 4.0)),
+                float(getattr(self, "ai_budget", P.get("budget_start", 2.0)))
+                + float(P.get("budget_rate", 1.0)) * sup * dt)
         L["t"] += dt
         if L["t"] < LEARN_CFG["interval"]:
             return
@@ -17252,32 +18249,52 @@ class Game:
         if L is None:
             return
         b = L["beliefs"]
-        state, drill = "SCREEN", "LINE"
-        if b["kite"] > 0.60:
-            state = "CLOSE"
-        if b["kite"] > 0.55 and b["brawler"] < 0.35:
-            drill = "FLANK"
-        elif b["brawler"] > 0.65:
-            drill = "WEDGE"
-        if b["burst"] > 0.65 and drill == "LINE":
-            drill = "WEDGE"
-        cur = L.get("doctrine", ("SCREEN", "LINE"))
-        if (state, drill) == cur:
-            return
-        if self.time - L.get("last_switch", -999.0) < LEARN_CFG["switch_cd"]:
-            return
-        L["doctrine"] = (state, drill)
+        cur = AIPolicy._norm_cur(L.get("doctrine"))
+        if AI_POLICY_ON and AIPOLICY.enabled:
+            pri, state, drill = AIPOLICY.choose(self, cur)
+            if (pri, state, drill) == cur:
+                return
+            if self.time - L.get("last_switch", -999.0) < float(
+                    AI_POLICY_PARAMS.get("min_switch_interval", 4.0)):
+                return
+            sd = AI_POLICY_STATES.index(state) * 3 + AI_POLICY_DRILLS.index(drill)
+            cost = AI_ACTION_COST[sd]
+            if pri != "PLAYER_FIRST" and pri != cur[0]:
+                cost += AI_PRIORITY_COST[AI_POLICY_PRIORITIES.index(pri)]
+            if drill != "LINE" and not ai_support_online(self):
+                cost += 1
+            budget = float(getattr(self, "ai_budget", 0.0))
+            if cost > budget + 1e-9:
+                return
+            self.ai_budget = budget - cost
+        else:
+            pri, state, drill = "PLAYER_FIRST", "SCREEN", "LINE"
+            if b["kite"] > 0.60:
+                state = "CLOSE"
+            if b["kite"] > 0.55 and b["brawler"] < 0.35:
+                drill = "FLANK"
+            elif b["brawler"] > 0.65:
+                drill = "WEDGE"
+            if b["burst"] > 0.65 and drill == "LINE":
+                drill = "WEDGE"
+            if (pri, state, drill) == cur:
+                return
+            if self.time - L.get("last_switch", -999.0) < LEARN_CFG["switch_cd"]:
+                return
+        L["doctrine"] = (pri, state, drill)
         L["last_switch"] = self.time
         L["version"] = L.get("version", 0) + 1
         for sq in getattr(self, "squads", []):
             if getattr(sq, "role", "") != "patrol":
                 continue
+            sq.target_priority = pri
             sq.state = state
             if sq.drill != drill:
                 sq.drill = drill
                 sq.flank_side = random.choice((-1, 1))
         try:
-            self.log.add("AI", f"doctrine {state}/{drill} kite={b['kite']:.2f} brawl={b['brawler']:.2f}")
+            self.log.add("AI", f"doctrine {pri}/{state}/{drill} "
+                               f"kite={b['kite']:.2f} brawl={b['brawler']:.2f}")
         except Exception:
             pass
 
@@ -17514,10 +18531,26 @@ class Game:
         q = self.intel_quality()
         if q <= 0.05:
             # 混乱期 / EMP：整个体系失去目标
+            # 公平性宽限（A 参数 guard_intel_grace）：情报刚中断的极短时间内
+            # 保留已有记忆并按原节奏衰减，避免“断链瞬间全图失明”的突刺。
+            grace = float((getattr(self, "ai_params", None) or AI_POLICY_PARAMS)
+                          .get("guard_intel_grace", 0.0))
+            self._intel_lost_t = getattr(self, "_intel_lost_t", 0.0) + dt
+            if grace > 0.0 and self._intel_lost_t < grace:
+                for e in self.enemies:
+                    if getattr(e, "dead", False):
+                        continue
+                    if getattr(e, "info_timer", 0.0) > 0.0:
+                        e.info_timer -= dt
+                        e.has_player_info = e.info_timer > 0.0
+                    else:
+                        e.has_player_info = False
+                return
             for e in self.enemies:
                 e.has_player_info = False
                 e.info_timer = 0.0
             return
+        self._intel_lost_t = 0.0
         # 1) 重建空间网格
         grid = self._enemy_grid
         grid.clear()
@@ -17903,6 +18936,9 @@ class Game:
     def update_ballistic(self, dt):
         p = self.player
         for w in p.ballistic_weapons:
+            if getattr(w, "beam_kind", None):
+                self.update_player_beam_weapon(w, dt)
+                continue
             w.recoil = max(0.0, w.recoil - dt * w.recoil_max / BALANCE["recoil_decay"])
             w.cd -= dt
             if w.burst_left > 0:
@@ -17926,9 +18962,85 @@ class Game:
             w.cd = w.fire_cd * p.ballistic_cd_mult
             w.burst_left = w.burst; w.burst_timer = 0.0
 
+    def update_player_beam_weapon(self, w, dt):
+        """玩家光束武器：持续照射类会一直跟随目标，爆发类由 Beam 计时结束。"""
+        p = self.player
+        w.cd -= dt
+        b = w.beam
+        if b is not None and (b.dead or b.weapon is not w):
+            b = None
+            w.beam = None
+        if b is not None:
+            if not self.can_fire():
+                b.dead = True
+                w.beam = None
+                return
+            if b.mode == "burst":
+                return
+            tgt = b.target
+            valid = (tgt is not None and not getattr(tgt, "dead", False)
+                     and self.can_target(tgt)
+                     and tgt.pos.distance_to(p.pos) <= w.range + tgt.radius)
+            if not valid:
+                b.dead = True
+                w.beam = None
+                w.cd = max(w.cd, min(w.fire_cd, 0.20))
+                return
+            d = tgt.pos - p.pos
+            want = math.atan2(d.y, d.x)
+            diff = (want - w.aim_angle + math.pi) % math.tau - math.pi
+            step = w.turn_rate * dt
+            w.aim_angle = (w.aim_angle + clamp(diff, -step, step)) % math.tau
+            b.angle = w.aim_angle
+            return
+        if w.cd > 0:
+            return
+        target = self.nearest_ballistic_target(w)
+        if not target:
+            return
+        d = target.pos - p.pos
+        want = math.atan2(d.y, d.x)
+        diff = (want - w.aim_angle + math.pi) % math.tau - math.pi
+        if abs(diff) > 0.08:
+            step = w.turn_rate * dt
+            w.aim_angle = (w.aim_angle + clamp(diff, -step, step)) % math.tau
+            return
+        if not self.can_fire():
+            return
+        w.aim_angle = want
+        spec = BEAM_KINDS[w.beam_kind]
+        cycle = max(0.05, w.fire_cd * p.ballistic_cd_mult
+                    + 0.06 * max(0, w.burst - 1))
+        if spec.get("mode") == "burst":
+            duration = float(spec.get("duration", 0.40))
+            total = w.damage * p.ballistic_damage_mult * max(1, w.burst)
+            dps = total / max(0.05, duration)
+            beam = Beam("player", w.beam_kind, target, p.pos, w.aim_angle, dps,
+                        w.range, mode="burst", duration=duration, weapon=w,
+                        source=p, aim_pos=target.pos.copy(),
+                        sweep=float(spec.get("sweep", 0.0)),
+                        shield_break=w.shield_break, armor_break=w.armor_break,
+                        dtype=w.dtype, damage_total=total)
+            self.add_flux(w.flux * max(1, w.burst))
+        else:
+            dps = w.damage * p.ballistic_damage_mult * max(1, w.burst) / cycle
+            flux_ps = w.flux * max(1, w.burst) / cycle
+            beam = Beam("player", w.beam_kind, target, p.pos, w.aim_angle, dps,
+                        w.range, flux_ps=flux_ps, weapon=w, source=p,
+                        aim_pos=target.pos.copy(),
+                        shield_break=w.shield_break, armor_break=w.armor_break,
+                        dtype=w.dtype)
+        self.beams.append(beam)
+        w.beam = beam
+        w.cd = w.fire_cd * p.ballistic_cd_mult
+        k = getattr(w, "kind", "")
+        if k in ENERGY_SOUNDS:
+            self.sound.play_pick("wpn_energy", ENERGY_SOUNDS[k], 0.55, 0.06)
+
     def fire_ballistic_shot(self, w):
         p = self.player; target = self.nearest_ballistic_target(w)
-        if not target or not self.can_fire(): return
+        if getattr(w, "beam_kind", None) or not target or not self.can_fire():
+            return
         self.add_flux(getattr(w, "flux", 2.0))
         k = getattr(w, "kind", "")
         snd = BALLISTIC_SOUNDS.get(k)
@@ -17942,6 +19054,36 @@ class Game:
         base = Vector2(math.cos(w.aim_angle), math.sin(w.aim_angle))
         spread = w.current_spread()
         ang = random.uniform(-spread, spread)
+        style = getattr(w, "bullet_style", w.bullet_shape)
+        if getattr(w, "is_missile", False):
+            # 导弹从舰体左右两侧交替弹射，弹道见 Projectile.advance_missile
+            side = 1.0 if w.launch_side >= 0 else -1.0
+            w.launch_side = -w.launch_side
+            aim_base = base.rotate(ang)
+            # pygame Vector2.rotate 的角度单位是“度”，侧舷方向 = 瞄准方向 ±90°
+            side_dir = aim_base.rotate(90.0 * side)
+            launch_angle = math.atan2(side_dir.y, side_dir.x)
+            origin = p.pos + side_dir * (p.radius + 6) - aim_base * (p.radius * 0.25)
+            pr = Projectile(origin, side_dir * (w.proj_speed * MISSILE_FLIGHT["eject_speed_mult"]),
+                            w.damage * p.ballistic_damage_mult, w.pierce,
+                            color=w.bullet_color, radius=w.radius, life=4.0,
+                            shape=w.bullet_shape, bullet_size=w.bullet_size,
+                            shield_break=w.shield_break, armor_break=w.armor_break,
+                            splash=w.splash, ricochet_chance=w.ricochet,
+                            dtype=w.dtype, split=getattr(w, "split", None),
+                            emp=getattr(w, "emp", 0.0), style=style)
+            pr.slow = getattr(w, "slow", 0.0)
+            pr.vs_air = getattr(w, "vs_air", False)
+            pr.aim_pos = target.pos.copy()
+            rate = clamp(4.6 - w.proj_speed / 600.0 - w.radius * 0.12, 1.7, 3.8)
+            flight_life = max(2.6, w.base_range / max(120.0, w.proj_speed) * 1.9 + 1.2)
+            pr.launch_as_missile(target, launch_angle, w.proj_speed,
+                                 life=flight_life, turn_rate=rate,
+                                 aim_pos=target.pos.copy())
+            self.projectiles.append(pr)
+            self.spawn_particles(pr.pos, (205, 205, 205), 3, speed=55, life=0.3)
+            w.recoil = min(w.recoil_max, w.recoil + w.kick)
+            return
         dirv = base.rotate(ang)
         pr = Projectile(p.pos + dirv * (p.radius + 4), dirv * w.proj_speed,
                         w.damage * p.ballistic_damage_mult, w.pierce,
@@ -17950,7 +19092,7 @@ class Game:
                         shield_break=w.shield_break, armor_break=w.armor_break,
                         splash=w.splash, ricochet_chance=w.ricochet,
                         dtype=w.dtype, split=getattr(w, "split", None),
-                        emp=getattr(w, "emp", 0.0))
+                        emp=getattr(w, "emp", 0.0), style=style)
         pr.slow = getattr(w, "slow", 0.0)
         pr.vs_air = getattr(w, "vs_air", False)
         pr.aim_pos = target.pos.copy()      # 供子弹头归向
@@ -18178,16 +19320,38 @@ class Game:
                             self.damage_ally(ft, e.damage)
 
     def enemy_pick_target(self, e):
-        """敌人索敌：**玩家 > 巡逻舰 > 空间站**，严格优先级，同级取最近者。
+        """敌人索敌：按小队指挥的 target_priority 选首选目标类别，同级取最近者。
 
-        玩家是首要目标——只要还掌握玩家情报就去咬玩家；玩家不在场（或没被发现）时
-        转而打巡逻队；连巡逻队都没有，才去啃要塞。这样空间站不会抢玩家的仇恨，
-        只在玩家撤离/被击倒后才真正承压。
+        PLAYER_FIRST（默认）：**玩家 > 巡逻舰 > 空间站**，严格优先级。
+        COLONY_FIRST（v2 目标优先级动作）：优先最近的在役殖民地，无敌方殖民地时退回默认。
+        SUPPORT_FIRST（v2）：优先最近的巡逻舰，没有巡逻舰时退回默认。
         """
         p = self.player
         pt = getattr(e, "nuke_push_target", None)
         if pt is not None and getattr(pt, "hp", 0) > 0 and not getattr(pt, "lost", False):
             return pt
+        sq = getattr(e, "squad", None)
+        pri = getattr(sq, "target_priority", "PLAYER_FIRST") if sq is not None else "PLAYER_FIRST"
+        if pri == "COLONY_FIRST":
+            best, bd = None, None
+            for col in self.colonies:
+                if col.hp <= 0:
+                    continue
+                d2 = e.pos.distance_squared_to(col.pos)
+                if bd is None or d2 < bd:
+                    bd, best = d2, col
+            if best is not None:
+                return best
+        elif pri == "SUPPORT_FIRST":
+            best, bd = None, None
+            for a in self.allies:
+                if a.hp <= 0:
+                    continue
+                d2 = e.pos.distance_squared_to(a.pos)
+                if bd is None or d2 < bd:
+                    bd, best = d2, a
+            if best is not None:
+                return best
         if e.has_player_info:
             return p
         # 巡逻舰的感知半径随最近殖民地规模放大：大殖民地的屏卫环更外扩
@@ -18218,6 +19382,9 @@ class Game:
     def update_enemy_weapon(self, e, w, dt):
         if e.max_ammo > 0 and e.ammo <= 0:
             return
+        if getattr(w, "beam_kind", None):
+            self.update_enemy_beam_weapon(e, w, dt, getattr(e, "combat_target", None))
+            return
         tgt = getattr(e, "combat_target", None)
         if tgt is None:
             w.cd = max(0.0, w.cd - dt * 0.5)
@@ -18240,8 +19407,64 @@ class Game:
             w.cd = w.fire_cd
             w.burst_left = w.burst; w.burst_timer = 0.0
 
+    def update_enemy_beam_weapon(self, e, w, dt, tgt):
+        """敌方光束武器：持续光束保持跟随目标，速子长矛只爆发一次。"""
+        b = w.beam
+        if b is not None and b.dead:
+            b = None
+            w.beam = None
+        valid = (tgt is not None and not getattr(tgt, "dead", False)
+                 and not (tgt is self.player and not e.has_player_info))
+        dist = e.pos.distance_to(tgt.pos) if valid else 1e9
+        if b is not None:
+            w.cd -= dt
+            if not valid or dist > w.range + getattr(tgt, "radius", 0) + 20:
+                b.dead = True
+                w.beam = None
+                return
+            if b.mode != "burst":
+                b.target = tgt
+                d = tgt.pos - e.pos
+                b.angle = math.atan2(d.y, d.x)
+                b.aim_pos = Vector2(tgt.pos)
+            return
+        if not valid or dist > w.range:
+            w.cd = max(0.0, w.cd - dt)
+            return
+        w.cd -= dt
+        if w.cd > 0:
+            return
+        spec = BEAM_KINDS[w.beam_kind]
+        cmd_mult = 1.10 if getattr(e, "cmd_until", 0.0) > self.time else 1.0
+        cycle = max(0.05, w.fire_cd + 0.06 * max(0, w.burst - 1))
+        d = tgt.pos - e.pos
+        ang = math.atan2(d.y, d.x)
+        if spec.get("mode") == "burst":
+            duration = float(spec.get("duration", 0.40))
+            total = w.damage * max(1, w.burst) * e.dmg_scale * cmd_mult
+            dps = total / max(0.05, duration)
+            b = Beam("enemy", w.beam_kind, tgt, e.pos, ang, dps, w.range,
+                     mode="burst", duration=duration, weapon=w, source=e,
+                     aim_pos=tgt.pos.copy(), sweep=float(spec.get("sweep", 0.0)),
+                     shield_break=w.shield_break, armor_break=w.armor_break,
+                     dtype=w.dtype, damage_total=total)
+        else:
+            dps = w.damage * max(1, w.burst) * e.dmg_scale * cmd_mult / cycle
+            b = Beam("enemy", w.beam_kind, tgt, e.pos, ang, dps, w.range,
+                     weapon=w, source=e, aim_pos=tgt.pos.copy(),
+                     shield_break=w.shield_break, armor_break=w.armor_break,
+                     dtype=w.dtype)
+        self.beams.append(b)
+        w.beam = b
+        w.cd = w.fire_cd
+        k = getattr(w, "kind", "")
+        if k in ENERGY_SOUNDS:
+            self.sound.play_pick("wpn_energy", ENERGY_SOUNDS[k], 0.35, 0.07)
+
     def fire_enemy_shot(self, e, w, tgt=None):
         p = self.player
+        if getattr(w, "beam_kind", None):
+            return
         tgt = tgt if tgt is not None else p
         snd = BALLISTIC_SOUNDS.get(getattr(w, "kind", ""))
         if snd:
@@ -18263,13 +19486,41 @@ class Game:
         base.normalize_ip()
         ang = random.uniform(-w.spread, w.spread)
         dirv = base.rotate(ang)
+        style = getattr(w, "bullet_style", w.bullet_shape)
+        dmg = w.damage * e.dmg_scale * (1.10 if getattr(e, "cmd_until", 0.0) > self.time else 1.0)
+        if getattr(w, "is_missile", False):
+            side = 1.0 if w.launch_side >= 0 else -1.0
+            w.launch_side = -w.launch_side
+            # pygame Vector2.rotate 的角度单位是“度”，侧舷方向 = 瞄准方向 ±90°
+            side_dir = dirv.rotate(90.0 * side)
+            launch_angle = math.atan2(side_dir.y, side_dir.x)
+            origin = e.pos + side_dir * (e.radius + 6) - dirv * (e.radius * 0.25)
+            pr = Projectile(origin, side_dir * (w.proj_speed * MISSILE_FLIGHT["eject_speed_mult"]),
+                            dmg, w.pierce, color=w.bullet_color, radius=w.radius,
+                            life=4.0, owner="enemy", shape=w.bullet_shape,
+                            bullet_size=w.bullet_size, shield_break=w.shield_break,
+                            armor_break=w.armor_break, splash=w.splash,
+                            ricochet_chance=0.0, dtype=w.dtype, style=style)
+            pr.slow = getattr(w, "slow", 0.0)
+            pr.vs_air = getattr(w, "vs_air", False)
+            pr.aim_pos = Vector2(aim)
+            rate = clamp(4.6 - w.proj_speed / 600.0 - w.radius * 0.12, 1.7, 3.8)
+            flight_life = max(2.6, w.range / max(120.0, w.proj_speed) * 1.9 + 1.2)
+            pr.launch_as_missile(tgt, launch_angle, w.proj_speed,
+                                 life=flight_life, turn_rate=rate,
+                                 aim_pos=Vector2(aim))
+            self.projectiles.append(pr)
+            self.spawn_particles(pr.pos, (205, 205, 205), 3, speed=55, life=0.3)
+            return
         pr = Projectile(e.pos + dirv * (e.radius + 4), dirv * w.proj_speed,
-                        w.damage * e.dmg_scale * (1.10 if getattr(e, "cmd_until", 0.0) > self.time else 1.0),
-                        w.pierce, color=w.bullet_color, radius=w.radius,
+                        dmg, w.pierce, color=w.bullet_color, radius=w.radius,
                         life=1.6, owner="enemy", shape=w.bullet_shape,
                         bullet_size=w.bullet_size, shield_break=w.shield_break,
                         armor_break=w.armor_break, splash=w.splash,
-                        ricochet_chance=0.0, dtype=w.dtype)
+                        ricochet_chance=0.0, dtype=w.dtype, style=style)
+        pr.slow = getattr(w, "slow", 0.0)
+        pr.vs_air = getattr(w, "vs_air", False)
+        pr.aim_pos = Vector2(aim)
         self.projectiles.append(pr)
 
     def update_s300(self, e, dt):
@@ -18318,9 +19569,10 @@ class Game:
                 self.damage_enemy(other, dmg * 0.5, by_player=False)
         e.dead = True; self.shake = max(self.shake, 9)
 
-    def hurt_player(self, dmg, shield_break=False, from_pos=None, dtype="energy"):
+    def hurt_player(self, dmg, shield_break=False, from_pos=None, dtype="energy",
+                    ignore_cd=False):
         p = self.player
-        if self.dev.god_mode or p.hurt_cd > 0: return
+        if self.dev.god_mode or (p.hurt_cd > 0 and not ignore_cd): return
         if self.invuln > 0: return
         if self.player_marked: dmg *= COMBAT_CFG["marked_damage_mult"]
         if from_pos is not None:
@@ -18332,33 +19584,38 @@ class Game:
             sd = dmg * shield_mult
             # 护盾吸收伤害 → 幅能（防守也要付幅能）
             self.add_flux(min(p.shield, sd) * FLUX_CFG["shield_convert"])
-            self.sound.play_pick("impacts", ["shield_hit_light_01.ogg",
-                                             "shield_hit_solid_01.ogg",
-                                             "shield_hit_heavy_01.ogg"], 0.6, 0.05)
+            if not ignore_cd:
+                self.sound.play_pick("impacts", ["shield_hit_light_01.ogg",
+                                                 "shield_hit_solid_01.ogg",
+                                                 "shield_hit_heavy_01.ogg"], 0.6, 0.05)
             if sd < p.shield:
                 p.shield -= sd
                 p.shield_regen_timer = p.shield_regen_delay
-                p.hurt_cd = BALANCE["player_hurt_cd"] * COMBAT_CFG["hurt_cd_shield_ratio"]
+                if not ignore_cd:
+                    p.hurt_cd = BALANCE["player_hurt_cd"] * COMBAT_CFG["hurt_cd_shield_ratio"]
                 p.shield_hit_timer = COMBAT_CFG["shield_hit_flash"]
-                self.spawn_particles(p.pos, VISUAL["shield"], 6, speed=140, life=0.3)
+                self.spawn_particles(p.pos, VISUAL["shield"],
+                                     1 if ignore_cd else 6, speed=140, life=0.3)
                 return
             overflow = (sd - p.shield) / shield_mult
             p.shield = 0; dmg = overflow
             self.sound.play("shields/shields_down_large.ogg", 0.9, 0.4)
         real = compute_damage(dmg, p.armor / max(0.05, DTYPE_ARMOR.get(dtype, 1.0)))
-        if dtype == "energy":
-            self.sound.play_pick("impacts", ["energy_hit_01.ogg", "energy_hit_02.ogg"], 0.6, 0.06)
-        elif dtype == "HE":
-            self.sound.play_pick("impacts", ["explosion_secondary_01.ogg"], 0.6, 0.08)
-        else:
-            self.sound.play_pick("impacts", ["gun_hit_solid_01.ogg", "gun_hit_light_01.ogg"],
-                                 0.55, 0.06)
+        if not ignore_cd:
+            if dtype == "energy":
+                self.sound.play_pick("impacts", ["energy_hit_01.ogg", "energy_hit_02.ogg"], 0.6, 0.06)
+            elif dtype == "HE":
+                self.sound.play_pick("impacts", ["explosion_secondary_01.ogg"], 0.6, 0.08)
+            else:
+                self.sound.play_pick("impacts", ["gun_hit_solid_01.ogg", "gun_hit_light_01.ogg"],
+                                     0.55, 0.06)
         p.hp -= real
-        p.hurt_cd = BALANCE["player_hurt_cd"]
+        if not ignore_cd:
+            p.hurt_cd = BALANCE["player_hurt_cd"]
+            self.shake = COMBAT_CFG["hit_shake"]
         p.shield_hit_timer = COMBAT_CFG["shield_hit_flash"]
         p.shield_regen_timer = p.shield_regen_delay
-        self.shake = COMBAT_CFG["hit_shake"]
-        self.spawn_particles(p.pos, VISUAL["red"], 8, speed=160)
+        self.spawn_particles(p.pos, VISUAL["red"], 1 if ignore_cd else 8, speed=160)
         if p.hp <= 0:
             p.hp = 0
             stats = getattr(self, "run_stats", None)
@@ -18394,18 +19651,23 @@ class Game:
             if pr.dead:                 # 本帧已解体/已命中：不要再走一次弹道与分导
                 continue
             pr.age += dt
-            # ---- 子弹头归向：朝开火时的目标点修正航向（不打转、限速）----
-            if pr.turn_rate > 0 and pr.aim_pos is not None and pr.age <= pr.homing_time:
-                to_aim = pr.aim_pos - pr.pos
-                if to_aim.length_squared() > 4.0:
-                    cur = math.atan2(pr.vel.y, pr.vel.x)
-                    want = math.atan2(to_aim.y, to_aim.x)
-                    diff = (want - cur + math.pi) % math.tau - math.pi
-                    step = pr.turn_rate * dt
-                    diff = step if diff > step else (-step if diff < -step else diff)
-                    spd = pr.vel.length()
-                    pr.vel = Vector2(math.cos(cur + diff), math.sin(cur + diff)) * spd
-            pr.pos += pr.vel * dt; pr.life -= dt
+            if pr.is_missile:
+                # ---- 导弹：侧舷冷弹射 → 转向巡航 → 末段俯冲 ----
+                pr.advance_missile(dt)
+                pr.life -= dt
+            else:
+                # ---- 子弹头归向：朝开火时的目标点修正航向（不打转、限速）----
+                if pr.turn_rate > 0 and pr.aim_pos is not None and pr.age <= pr.homing_time:
+                    to_aim = pr.aim_pos - pr.pos
+                    if to_aim.length_squared() > 4.0:
+                        cur = math.atan2(pr.vel.y, pr.vel.x)
+                        want = math.atan2(to_aim.y, to_aim.x)
+                        diff = (want - cur + math.pi) % math.tau - math.pi
+                        step = pr.turn_rate * dt
+                        diff = step if diff > step else (-step if diff < -step else diff)
+                        spd = pr.vel.length()
+                        pr.vel = Vector2(math.cos(cur + diff), math.sin(cur + diff)) * spd
+                pr.pos += pr.vel * dt; pr.life -= dt
             if pr.life <= 0: pr.dead = True; continue
             # ---- 分导：飞到预定时间后解体为子弹头（萨博特 / 飓风 / 九头蛇）----
             if pr.split and pr.age >= pr.split.get("t", 0.5):
@@ -18476,10 +19738,119 @@ class Game:
                         ang = random.uniform(0, math.tau)
                         rv = Vector2(math.cos(ang), math.sin(ang)) * pr.vel.length() * BALANCE["ricochet_speed_mult"]
                         self.ricochets.append(Ricochet(
-                            pr.pos.copy(), rv, pr.color, pr.shape, pr.bullet_size))
+                            pr.pos.copy(), rv, pr.color, pr.shape, pr.bullet_size, pr.style))
                     pr.hit_ids.add(e.id); pr.pierce -= 1
                     self.spawn_particles(pr.pos, pr.color, 3, speed=90, life=0.2)
                     if pr.pierce <= 0: pr.dead = True; break
+
+    def update_beams(self, dt):
+        """推进光束：持续光束跟随目标并消耗幅能，速子长矛在短时间后切割结束。"""
+        p = self.player
+        for b in self.beams:
+            if b.dead:
+                continue
+            if b.owner == "player":
+                src = p
+                w = b.weapon
+                if w is not None and w not in p.ballistic_weapons:
+                    b.dead = True
+                    continue
+            else:
+                src = b.source
+                if src is None or getattr(src, "dead", False):
+                    b.dead = True
+                    continue
+            if b.mode == "burst":
+                b.life += dt
+                tgt = b.target
+                if tgt is not None and not getattr(tgt, "dead", False):
+                    b.aim_pos = Vector2(tgt.pos)
+                d = b.aim_pos - src.pos
+                if d.length_squared() > 1.0:
+                    base = math.atan2(d.y, d.x)
+                    perp = Vector2(-math.sin(base), math.cos(base))
+                    tr = getattr(tgt, "radius", 16) if tgt is not None else 16
+                    progress = min(1.0, b.life / max(0.05, b.duration))
+                    # 切割：光束落点在目标上横向扫过，而不是停在一点
+                    cut_pt = b.aim_pos + perp * (math.sin(math.pi * progress) * tr * b.sweep)
+                    dd = cut_pt - src.pos
+                    if dd.length_squared() > 1.0:
+                        b.angle = math.atan2(dd.y, dd.x)
+            else:
+                tgt = b.target
+                valid = (tgt is not None and not getattr(tgt, "dead", False)
+                         and (b.owner != "player" or self.can_target(tgt)))
+                if valid:
+                    valid = (tgt.pos.distance_to(src.pos)
+                             <= b.range + getattr(tgt, "radius", 0) + 20.0)
+                if not valid:
+                    b.dead = True
+                    continue
+                if b.owner == "player" and b.flux_ps > 0.0:
+                    self.add_flux(b.flux_ps * dt)
+            b.pos = b.origin_from(src)
+            d = Vector2(math.cos(b.angle), math.sin(b.angle))
+            b.end = b.pos + d * b.range
+            b.tick_charge += dt
+            if b.tick_charge >= b.tick_interval:
+                amount = b.dps * b.tick_charge
+                b.tick_charge = 0.0
+                self._beam_tick(b, amount)
+            if b.mode == "burst" and b.life >= b.duration:
+                if b.tick_charge > 0.0:
+                    self._beam_tick(b, b.dps * b.tick_charge)
+                    b.tick_charge = 0.0
+                b.dead = True
+
+    def _beam_tick(self, b, amount):
+        """结算一次光束伤害：玩家光束贯穿路径上的敌人，敌方光束命中锁定目标。"""
+        start = b.pos
+        end = b.end
+        dirv = Vector2(math.cos(b.angle), math.sin(b.angle))
+        if b.owner == "player":
+            best_t, best_pos = 2.0, None
+            for e in self.enemies:
+                if not self.can_target(e):
+                    continue
+                t, closest, d2 = segment_closest_point(start, end, e.pos)
+                hr = e.radius + max(4.0, b.width * 0.45)
+                if d2 <= hr * hr:
+                    self.damage_enemy(e, amount, shield_break=b.shield_break,
+                                      armor_break=b.armor_break, dtype=b.dtype)
+                    if t < best_t:
+                        best_t, best_pos = t, closest
+            # 点防御光束顺带拦截来袭导弹
+            if b.kind == "guardian":
+                for m in self.enemy_missiles:
+                    if getattr(m, "dead", False):
+                        continue
+                    t, closest, d2 = segment_closest_point(start, end, m.pos)
+                    hr = getattr(m, "radius", 6) + max(4.0, b.width * 0.6)
+                    if d2 <= hr * hr:
+                        m.hp -= amount
+                        if m.hp <= 0:
+                            m.dead = True
+                            self.spawn_particles(m.pos, VISUAL["orange"], 10,
+                                                 speed=200, life=0.3)
+                        if t < best_t:
+                            best_t, best_pos = t, closest
+            b.hit_pos = best_pos
+            return
+        tgt = b.target
+        if tgt is None or getattr(tgt, "dead", False):
+            return
+        hr = getattr(tgt, "radius", 12) + max(4.0, b.width * 0.45)
+        t, closest, d2 = segment_closest_point(start, end, tgt.pos)
+        if d2 > hr * hr:
+            return
+        if tgt is self.player:
+            self.hurt_player(amount, shield_break=b.shield_break, from_pos=closest,
+                             dtype=b.dtype, ignore_cd=True)
+        elif tgt in self.allies:
+            self.damage_ally(tgt, amount)
+        elif tgt in self.colonies:
+            self.hurt_colony(tgt, amount, closest, b.dtype)
+        b.hit_pos = closest
 
     def split_projectile(self, pr):
         """把一枚弹体解体为一组子弹头（MIRV / 两段式）。
@@ -18526,7 +19897,7 @@ class Game:
                 ricochet_chance=cfg.get("ricochet", 0.0),
                 dtype=cfg.get("dtype", pr.dtype),
                 emp=cfg.get("emp", 0.0),
-                aim_pos=pr.aim_pos, turn_rate=homing)
+                aim_pos=pr.aim_pos, turn_rate=homing, style=pr.style)
             child.slow = pr.slow
             child.vs_air = pr.vs_air
             self.projectiles.append(child)
@@ -18785,6 +20156,7 @@ class Game:
             else: alive.append(e)
         self.enemies = alive
         self.projectiles = [pr for pr in self.projectiles if not pr.dead]
+        self.beams = [b for b in self.beams if not b.dead]
         self.gems = [g for g in self.gems if not g.dead]
 
     def try_lifesteal(self, enemy):
@@ -18844,6 +20216,7 @@ class Game:
         self.draw_world_events(surf, cam, zoom)
         self.draw_data_links(surf, cam, zoom)
         self.draw_projectiles(surf, cam, zoom)
+        self.draw_beams(surf, cam, zoom)
         self.draw_arty_shells(surf, cam, zoom)
         self.draw_frags(surf, cam, zoom)
         self.draw_ricochets(surf, cam, zoom)
@@ -20393,6 +21766,7 @@ class Game:
         surf.blit(layer, (0, 0))
 
     def _draw_bullet_shape(self, surf, shape, size, color, angle, center):
+        # 普通子弹沿用原有几何形状绘制，只按颜色与尺寸区分武器。
         if shape == "line":
             img = pygame.Surface(size, pygame.SRCALPHA)
             pygame.draw.ellipse(img, color, (0, 0, size[0], size[1]))
@@ -20464,6 +21838,70 @@ class Game:
             tail = m.pos - Vector2(math.cos(m.angle), math.sin(m.angle)) * 16
             tx, ty = self.world_to_screen(tail, cam, zoom)
             pygame.draw.line(surf, (255, 160, 80), (sx, sy), (tx, ty), 2)
+
+    def draw_beams(self, surf, cam, zoom):
+        """绘制持续光束与速子长矛的短促切割爆发。"""
+        now = pygame.time.get_ticks() * 0.001
+        for b in self.beams:
+            if b.dead:
+                continue
+            x1, y1 = self.world_to_screen(b.pos, cam, zoom)
+            x2, y2 = self.world_to_screen(b.end, cam, zoom)
+            color = b.spec["color"]
+            core = b.spec["core"]
+            width = max(1.0, b.width * zoom)
+            pulse = 0.84 + 0.16 * math.sin(now * 22.0 + b.phase)
+            if b.mode == "burst":
+                progress = min(1.0, max(0.0, b.life / max(0.05, b.duration)))
+                pulse *= 1.0 + 0.55 * math.sin(math.pi * progress)
+            w_outer = max(2, int(width * 1.9 * pulse))
+            w_mid = max(2, int(width * 0.95 * pulse))
+            w_core = max(1, int(width * 0.38 * pulse))
+            # 外层发光、中层主色、内层亮芯
+            pygame.draw.line(surf, shade(color, 0.30), (x1, y1), (x2, y2), w_outer)
+            pygame.draw.line(surf, color, (x1, y1), (x2, y2), w_mid)
+            pygame.draw.line(surf, core, (x1, y1), (x2, y2), w_core)
+            # 能量细丝（轻微抖动）
+            if b.kind in ("autopulse_laser", "graviton_beam", "ir_autolance"):
+                perp = Vector2(y2 - y1, -(x2 - x1))
+                ln = perp.length()
+                if ln > 0.001:
+                    perp *= 1.0 / ln
+                    for k, off in enumerate((-0.35, 0.35)):
+                        jig = (3.0 + 2.0 * math.sin(now * 17.0 + b.phase + k * 2.1)) * zoom
+                        pygame.draw.line(surf, shade(color, 0.65),
+                                         (x1 + perp.x * off * width * pulse,
+                                          y1 + perp.y * off * width * pulse),
+                                         (x2 + perp.x * jig, y2 + perp.y * jig), 1)
+            # 发射口辉光
+            pygame.draw.circle(surf, shade(color, 0.55), (x1, y1),
+                               max(2, int(width * 1.5 * pulse)))
+            pygame.draw.circle(surf, color, (x1, y1), max(1, int(width * 0.9 * pulse)))
+            pygame.draw.circle(surf, core, (x1, y1), max(1, int(width * 0.35 * pulse)))
+            # 命中点辉光
+            if b.hit_pos is not None:
+                hx, hy = self.world_to_screen(b.hit_pos, cam, zoom)
+            else:
+                hx, hy = x2, y2
+            r = max(2, int(width * (1.5 if b.mode == "burst" else 1.05) * pulse))
+            pygame.draw.circle(surf, shade(color, 0.6), (hx, hy), r)
+            pygame.draw.circle(surf, color, (hx, hy), max(1, int(r * 0.62)))
+            pygame.draw.circle(surf, core, (hx, hy), max(1, int(r * 0.28)))
+            # 速子长矛：爆发时叠加数道斜向切割光刃
+            if b.kind == "tachyon_lance" and b.mode == "burst":
+                dx, dy = x2 - x1, y2 - y1
+                length = math.hypot(dx, dy)
+                if length > 1:
+                    ux, uy = dx / length, dy / length
+                    px, py = -uy, ux
+                    for k in (-1, 0, 1):
+                        skew = k * width * 0.9
+                        ax = x1 + px * skew + ux * length * 0.10
+                        ay = y1 + py * skew + uy * length * 0.10
+                        bx = x1 + px * skew * 0.3 + ux * length * 0.95
+                        by = y1 + py * skew * 0.3 + uy * length * 0.95
+                        pygame.draw.line(surf, mix_color(color, (255, 255, 255), 0.55),
+                                         (ax, ay), (bx, by), max(1, int(width * 0.25)))
 
     def draw_frags(self, surf, cam, zoom):
         for f in self.frags:
@@ -22026,8 +23464,12 @@ class Game:
                                              (int(tail[0]), int(tail[1])), (sx, sy), 1)
 
     def _colony_network_extra(self):
-        """已有殖民地数量带来的规模档（不包含第一座）。"""
-        return min(6, max(0, len(self.colonies) - 1))
+        """已有殖民地数量带来的规模档（不包含第一座，不封顶）。
+
+        候选地会持续补充，殖民地可以一直扩建；这里不能再给数量档设硬上限，
+        否则扩建到一定规模后，视觉辖区和小聚落尺寸会停止增长。
+        """
+        return max(0, len(self.colonies) - 1)
 
     @staticmethod
     def _colony_pop_tier(c):
@@ -22083,8 +23525,14 @@ class Game:
               + 0.18 * cls._territory_noise(x / 64.0, y / 64.0, 97, True))
         return dx, dy
 
+    @staticmethod
+    def _colony_housing_lobe_phases(uid):
+        """与城区绘制共用的居住区波瓣相位（按殖民地 uid 固定）。"""
+        rr = random.Random(uid * 4513 + 67)
+        return [rr.uniform(0.0, math.tau) for _ in COLONY_HOUSING_LOBE_TERMS]
+
     def _colony_housing_radius(self, c, u, slots):
-        """居住区外半径（屏幕像素）：人口越多越大，且必须包住全部工业地坪。"""
+        """居住区基础外半径（屏幕像素）：人口越多越大，且必须包住全部工业地坪。"""
         pop = max(0.0, float(c.pop))
         target = float(u) * (8.8 + 0.85 * math.sqrt(pop / 1000.0))
         ind_outer = 0.0
@@ -22121,7 +23569,7 @@ class Game:
         for c in cols:
             r = self._colony_influence_radius(c)
             rng = random.Random(c.uid * 9173 + 41)
-            ph = [rng.uniform(0.0, math.tau) for _ in range(7)]
+            ph = [rng.uniform(0.0, math.tau) for _ in range(8)]
             axis = rng.uniform(0.0, math.tau)
             # 用一组随机控制点做折线式锯齿，避免边界始终是圆滑的极坐标弧线
             jag_n = max(12, int(cfg.get("jag_knots", 34)))
@@ -22154,15 +23602,16 @@ class Game:
                 a = math.tau * k / nseg
                 ca, sa = math.cos(a), math.sin(a)
                 # 多频包络 + 折线锯齿 + 非对称拉伸：避免各区都像一个圆
-                v = (0.98 + 0.155 * math.sin(2.0 * a + ph[0])
-                     + 0.115 * math.sin(3.0 * a + ph[1])
-                     + 0.075 * math.sin(5.0 * a + ph[2])
-                     + 0.048 * math.sin(9.0 * a + ph[3])
-                     + 0.030 * math.sin(15.0 * a + ph[4])
-                     + 0.018 * math.sin(23.0 * a + ph[5]))
+                v = (0.90 + 0.240 * math.sin(1.0 * a + ph[0])
+                     + 0.200 * math.sin(2.0 * a + ph[1])
+                     + 0.150 * math.sin(3.0 * a + ph[2])
+                     + 0.090 * math.sin(5.0 * a + ph[3])
+                     + 0.055 * math.sin(9.0 * a + ph[4])
+                     + 0.030 * math.sin(15.0 * a + ph[5])
+                     + 0.015 * math.sin(23.0 * a + ph[6]))
                 v += jag_at(a)
-                v *= (1.0 + 0.085 * math.cos(2.0 * (a - axis))
-                      + 0.045 * math.sin(3.0 * (a - axis) + ph[6]))
+                v *= (1.0 + 0.150 * math.cos(2.0 * (a - axis))
+                      + 0.080 * math.sin(3.0 * (a - axis) + ph[7]))
                 cap = r * max(float(cfg["min_base"]),
                               min(float(cfg["max_base"]), v))
                 R = cap
@@ -23059,6 +24508,17 @@ class Game:
         step = math.tau / N
         p1 = rng.uniform(0.0, math.tau)
         p2 = rng.uniform(0.0, math.tau)
+        # 居住区不只是一个大圆：按殖民地 uid 生成低频正向波瓣，最小半径
+        # 仍等于 housing_r（保证包住工业），但不同方向可以长出明显的城区臂。
+        h_ph = []
+        if housing_r is not None:
+            h_ph = self._colony_housing_lobe_phases(c.uid)
+
+        def housing_at(aa):
+            v = 1.0
+            for (h, amp), ph in zip(COLONY_HOUSING_LOBE_TERMS, h_ph):
+                v += amp * (0.5 + 0.5 * math.sin(h * aa + ph))
+            return housing_r * v
 
         def cut(aa):
             if shape is None:
@@ -23070,15 +24530,24 @@ class Game:
                     v += amp * math.sin(h * aa + ph)
                 base_cut = ring + u * v
             if outer_min is not None:
-                edge = outer_min + u * (0.30 * math.sin(3.0 * aa + p1 + 1.3)
-                                        + 0.16 * math.sin(5.0 * aa + p2 + 0.8))
+                if housing_r is not None:
+                    edge = housing_at(aa) + (outer_min - housing_r)
+                else:
+                    edge = outer_min
+                edge += u * (0.30 * math.sin(3.0 * aa + p1 + 1.3)
+                             + 0.16 * math.sin(5.0 * aa + p2 + 0.8))
                 base_cut = max(base_cut, edge)
             return base_cut
 
         r0 = core * 1.13
         r1 = ring + u * (float(shape.get("outer", 6.6)) if shape is not None else 6.6)
         if outer_min is not None:
-            r1 = max(r1, outer_min + u * 0.7)
+            if housing_r is not None:
+                edge_max = housing_r * COLONY_HOUSING_LOBE_MAX \
+                    + (outer_min - housing_r) + u * 0.46
+                r1 = max(r1, edge_max + u * 0.3)
+            else:
+                r1 = max(r1, outer_min + u * 0.7)
         band = max(3, int(round((r1 - r0) / (u * 0.78))))
         bounds = []
         for bi in range(band + 1):
@@ -23109,7 +24578,7 @@ class Game:
                 if self._in_facility(sx, sy, cx, cy, slots, u):
                     continue
                 crng = random.Random(c.uid * 7919 + bi * 131 + k * 977)
-                if housing_r is not None and rmid < housing_r:
+                if housing_r is not None and rmid < housing_at(amid):
                     # 居住区：人口越多，居住区半径越大，把工业地坪包在中间
                     typ = crng.choice(("res", "res", "res", "res", "green",
                                        "log", "trans", "util"))
@@ -23269,7 +24738,8 @@ class Game:
         site["surface"] = fs
 
     def _draw_colony_settlements(self, surf, cx, cy, c, u, core, ring, r, slots,
-                                 fids, base_ang, z, pn, zoom, fabric_edge=None):
+                                 fids, base_ang, z, pn, zoom, fabric_edge=None,
+                                 city_edge_at=None):
         """绘制外围小聚落：迷你城区贴图 + 连接它们的路网。"""
         city_u = u
         if fabric_edge is None:
@@ -23297,7 +24767,8 @@ class Game:
         if cache is None or cache[0] != key:
             layout = self._build_colony_settlement_layout(
                 c, city_u, base_u, core, ring, r, slots, base_ang, z, pn,
-                zoom, col, own_poly, fids, fabric_edge=fabric_edge)
+                zoom, col, own_poly, fids, fabric_edge=fabric_edge,
+                city_edge_at=city_edge_at)
             c._settlement_cache = (key, layout)
             cache = c._settlement_cache
         lay = cache[1]
@@ -23350,7 +24821,8 @@ class Game:
 
     def _build_colony_settlement_layout(self, c, city_u, base_u, core, ring, r,
                                         slots, base_ang, z, pn, zoom, col,
-                                        own_poly, fids, fabric_edge=None):
+                                        own_poly, fids, fabric_edge=None,
+                                        city_edge_at=None):
         """选址并生成小聚落（迷你城区 + 连接路网）。
 
         每个聚落的“街区尺度”su 都小于母殖民地；级联关系仍是
@@ -23386,9 +24858,15 @@ class Game:
                 return False
             for k in range(8):
                 aa = math.tau * k / 8.0
-                if not ok_world(dx + math.cos(aa) * rf * 0.95,
-                                dy + math.sin(aa) * rf * 0.95):
+                qx = dx + math.cos(aa) * rf * 0.95
+                qy = dy + math.sin(aa) * rf * 0.95
+                if not ok_world(qx, qy):
                     return False
+                # 城区本身是波瓣状的：聚落外圈不能插进伸出的城区臂
+                if city_edge_at is not None:
+                    if math.hypot(qx, qy) < city_edge_at(math.atan2(qy, qx)) \
+                            + gap * 0.30:
+                        return False
             return True
 
         all_sites = []
@@ -23433,8 +24911,16 @@ class Game:
                        + (-0.10 if attempt % 2 else 0.10) * (attempt // 2))
                 su = base_u * 0.53 * rng.uniform(0.94, 1.06)
                 core_s, ring_s, rf = self._settlement_dims(su)
-                min_rc = fabric_edge + rf + gap * 0.8
-                max_rc = r - rf - gap * 0.15
+                # 只按当前方向的实际城区外沿起算，让聚落能落进城区臂之间的凹口；
+                # 真正的贴边避让由 footprint_ok 逐点检查完成。
+                city_clear = city_edge_at(ang) if city_edge_at is not None \
+                    else fabric_edge
+                min_rc = city_clear + rf + gap * 0.65
+                # 行政区是不规则多边形，某些方向会伸到基础半径 r 之外；
+                # 有实际辖区多边形时用多边形余量（footprint_ok 会逐点验证），
+                # 不能再用圆形 r - rf 把聚落全部挡掉。
+                max_r_bound = r * 1.8 if own_poly is not None else r
+                max_rc = max_r_bound - rf - gap * 0.15
                 if min_rc > max_rc:
                     continue
                 lo, hi = (0.44, 0.58) if r >= 780 else (0.52, 0.66)
@@ -23453,6 +24939,33 @@ class Game:
                 lay["sites"].append(site)
                 placed = True
                 break
+        # 城区外轮廓很张扬时，按固定等分角度摆中心聚落可能只落下一两个；
+        # 再做一轮全方向空闲扫描，把还能塞进城区臂之间凹口的中心聚落补齐。
+        if len(central) < nv:
+            max_r_bound = r * 1.8 if own_poly is not None else r
+            for scan_i in range(96):
+                if len(central) >= nv:
+                    break
+                ang = base_ang + math.tau * scan_i / 96.0
+                su = base_u * 0.53 * rng.uniform(0.94, 1.06)
+                core_s, ring_s, rf = self._settlement_dims(su)
+                city_clear = city_edge_at(ang) if city_edge_at is not None \
+                    else fabric_edge
+                min_rc = city_clear + rf + gap * 0.65
+                max_rc = max_r_bound - rf - gap * 0.15
+                if min_rc > max_rc:
+                    continue
+                for frac in (0.15, 0.45, 0.75, 0.95):
+                    rc = min_rc + (max_rc - min_rc) * frac
+                    px, py = math.cos(ang) * rc, math.sin(ang) * rc
+                    if not footprint_ok(px, py, rf) or overlaps(px, py, rf):
+                        continue
+                    site = make_site("central", px, py, ang, su,
+                                     ang + 0.75 * math.pi, rc)
+                    central.append(site)
+                    all_sites.append(site)
+                    lay["sites"].append(site)
+                    break
         if not central:
             return lay
 
@@ -23462,7 +24975,9 @@ class Game:
             rc = site["R"]
             cs = site["core"]
             ca, sa = math.cos(ang), math.sin(ang)
-            start_r = max(core * 1.15, fabric_edge + base_u * 0.20)
+            city_start = city_edge_at(ang) if city_edge_at is not None \
+                else fabric_edge
+            start_r = max(core * 1.15, city_start + base_u * 0.20)
             near_x = site["x"] - ca * cs * 1.13
             near_y = site["y"] - sa * cs * 1.13
             if start_r < rc - site["Rf"]:
@@ -23525,41 +25040,54 @@ class Game:
                 if sat_count >= max_sats:
                     break
                 placed = False
-                for attempt in range(8):
+                for attempt in range(20):
                     sign = -1 if attempt % 2 == 0 else 1
-                    dphi = sign * rng.uniform(0.10, 0.22) * (1.0 + 0.20 * sj)
-                    dphi += sign * (attempt // 2) * 0.06
+                    # 城区很大时，卫星聚落可以贴着中心聚落的侧翼/内凹处，
+                    # 不必总是继续向外，否则会被辖区半径卡死。
+                    dphi = sign * (0.14 + 0.09 * (attempt // 2)) \
+                        * (1.0 + 0.12 * sj)
                     su = base_u * 0.38 * rng.uniform(0.94, 1.06)
                     core_s, ring_s, rf = self._settlement_dims(su)
-                    min_rs = site["R"] + site["Rf"] + rf + gap * 1.0
-                    rs = max(min_rs,
-                             site["R"] + rng.uniform(0.14, 0.22) * r)
-                    if rs > r - rf - gap * 0.2:
-                        continue
                     ang_s = site["ang"] + dphi
-                    px = math.cos(ang_s) * rs
-                    py = math.sin(ang_s) * rs
-                    if not footprint_ok(px, py, rf):
+                    city_clear = city_edge_at(ang_s) if city_edge_at is not None \
+                        else fabric_edge
+                    min_rs = city_clear + rf + gap * 0.55
+                    max_r_bound = r * 1.8 if own_poly is not None else r
+                    max_rs = max_r_bound - rf - gap * 0.2
+                    if min_rs > max_rs:
                         continue
-                    if overlaps(px, py, rf):
-                        continue
-                    # 支路从中心聚落接点出发，定向对齐附属聚落的放射路
-                    branch_ang = math.atan2(py - site["jy"], px - site["jx"])
-                    site_base = branch_ang + 0.75 * math.pi
-                    ex = px - math.cos(branch_ang) * core_s * 1.13
-                    ey = py - math.sin(branch_ang) * core_s * 1.13
-                    sat = make_site("sat", px, py, ang_s, su,
-                                    site_base, rs)
-                    raw = self._link_path((site["jx"], site["jy"]),
-                                          (ex, ey), "road",
-                                          sat["uid"] * 29 + 11)
-                    lay["roads"].append({"pts": self._curve_outward(raw),
-                                         "kind": "branch"})
-                    all_sites.append(sat)
-                    lay["sites"].append(sat)
-                    sat_count += 1
-                    placed = True
-                    break
+                    # 先向外挂，再尝试同半径 / 略靠内，最后夹在自由环带里
+                    radii = (site["R"] + r * 0.14,
+                             site["R"] + r * 0.22,
+                             site["R"] - r * 0.08,
+                             (min_rs + max_rs) * 0.5)
+                    for rs in radii:
+                        rs = clamp(rs, min_rs, max_rs)
+                        px = math.cos(ang_s) * rs
+                        py = math.sin(ang_s) * rs
+                        if not footprint_ok(px, py, rf):
+                            continue
+                        if overlaps(px, py, rf):
+                            continue
+                        # 支路从中心聚落接点出发，定向对齐附属聚落的放射路
+                        branch_ang = math.atan2(py - site["jy"], px - site["jx"])
+                        site_base = branch_ang + 0.75 * math.pi
+                        ex = px - math.cos(branch_ang) * core_s * 1.13
+                        ey = py - math.sin(branch_ang) * core_s * 1.13
+                        sat = make_site("sat", px, py, ang_s, su,
+                                        site_base, rs)
+                        raw = self._link_path((site["jx"], site["jy"]),
+                                              (ex, ey), "road",
+                                              sat["uid"] * 29 + 11)
+                        lay["roads"].append({"pts": self._curve_outward(raw),
+                                             "kind": "branch"})
+                        all_sites.append(sat)
+                        lay["sites"].append(sat)
+                        sat_count += 1
+                        placed = True
+                        break
+                    if placed:
+                        break
                 if not placed:
                     continue
 
@@ -23666,7 +25194,28 @@ class Game:
         # 居住区随人口扩张，且外半径至少包住所有工业地坪
         housing_r = self._colony_housing_radius(c, u, slots)
         outer_min = math.ceil((housing_r + u * 1.0) / 4.0) * 4.0
-        fabric_edge = max(ring + u * 7.2, outer_min + u * 0.8)
+        # 城区外沿要按居住区波瓣的最大值预留；否则小聚落会压到伸出的城区臂
+        lobe_extra = housing_r * (COLONY_HOUSING_LOBE_MAX - 1.0)
+        fabric_edge = max(ring + u * 7.2,
+                          outer_min + lobe_extra + u * 0.8)
+        # 小聚落选址时需要知道每个方向的真实城区外沿（不是整圈最大值），
+        # 才能塞进两个城区臂之间的凹口里，而不是被波瓣最大值一律推到很远处。
+        frng = random.Random(c.uid * 7331 + 29)
+        fp1 = frng.uniform(0.0, math.tau)
+        fp2 = frng.uniform(0.0, math.tau)
+        lobe_ph = self._colony_housing_lobe_phases(c.uid)
+
+        def city_edge_at(aa):
+            v = 1.0
+            for (h, amp), ph in zip(COLONY_HOUSING_LOBE_TERMS, lobe_ph):
+                v += amp * (0.5 + 0.5 * math.sin(h * aa + ph))
+            base_cut = ring + u * (4.70 + 1.65 * math.sin(3.0 * aa + fp1)
+                                   + 0.85 * math.sin(5.0 * aa + fp2))
+            edge = housing_r * v + (outer_min - housing_r) + u * (
+                0.30 * math.sin(3.0 * aa + fp1 + 1.3)
+                + 0.16 * math.sin(5.0 * aa + fp2 + 0.8))
+            return max(base_cut, edge)
+
         # ---- 空间站护盾：贴着市区，不压到产业带 ----
         if getattr(c, "shield", 0) > 0 and c.max_shield > 0:
             sr = max(10, int(core * 1.85))
@@ -23677,9 +25226,16 @@ class Game:
             surf.blit(sh, (cx - sr - 2, cy - sr - 2))
         # ---- 城市肌理：不规则街区把市郊填满（放射 + 环路 + 轻轨）----
         # 肌理是静态的，按 (设施/人口/缩放) 缓存成一张局部贴图，避免每帧重画上百个地块
+        # 同城效应：城区肌理只画到自己的行政区边界，邻区城区在同一公共
+        # 边界上相互契合，不会互相覆盖。行政区形状变化时重建贴图。
+        own_poly = self._colony_territory_polygons().get(c.uid)
+        poly_sig = None
+        if own_poly:
+            poly_sig = hash(tuple((round(px, 1), round(py, 1))
+                                  for px, py in own_poly))
         fab_key = (c.dev, tuple(c.facilities.get(f, 0) for f in fids),
                    int(c.pop // 20.0), round(z, 2),
-                   int(housing_r), int(outer_min))
+                   int(housing_r), int(outer_min), poly_sig)
         cache = getattr(c, "_fabric_cache", None)
         if cache is None or cache[0] != fab_key:
             frad = int(fabric_edge) + 6
@@ -23687,6 +25243,22 @@ class Game:
             self._draw_colony_fabric(fs, c, frad, frad, core, u, ring, slots,
                                      n, base_ang, z, pn,
                                      housing_r=housing_r, outer_min=outer_min)
+            if own_poly:
+                clip = pygame.Surface(fs.get_size(), pygame.SRCALPHA)
+                pts = []
+                for px, py in own_poly:
+                    # 向内缩 2 个世界单位（随镜头缩放），给相邻行政区的折线
+                    # 边界留出安全余量；细缝正好落在行政区边线上，避免墨迹相压。
+                    dx = (px - c.pos.x) * z
+                    dy = (py - c.pos.y) * z
+                    dist = math.hypot(dx, dy)
+                    if dist > 1e-6:
+                        k = max(0.0, dist - 2.0 * z) / dist
+                        dx *= k
+                        dy *= k
+                    pts.append((frad + dx, frad + dy))
+                pygame.draw.polygon(clip, (255, 255, 255, 255), pts)
+                fs.blit(clip, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
             c._fabric_cache = (fab_key, fs, frad)
             cache = c._fabric_cache
         surf.blit(cache[1], (cx - cache[2], cy - cache[2]))
@@ -23695,7 +25267,8 @@ class Game:
         infl_r = max(r, int(self._colony_influence_radius(c) * zoom))
         self._draw_colony_settlements(surf, cx, cy, c, u, core, ring, infl_r,
                                       slots, fids, base_ang, z, pn, zoom,
-                                      fabric_edge=fabric_edge)
+                                      fabric_edge=fabric_edge,
+                                      city_edge_at=city_edge_at)
         # 从市区通向各产业园区的支路
         for i, fid, ang, rr, fg in slots:
             inner = rr - u * 2.35 * fg
@@ -23747,6 +25320,19 @@ class Game:
             by = ty + int(math.sin(ang) * blen)
             pygame.draw.line(surf, tcol, (tx, ty), (bx, by), 2)
             pygame.draw.circle(surf, tcol, (tx, ty), 3)
+        # ---- 城区自卫炮台（保底武装，不依赖空间站）----
+        self_ring = r * 0.38
+        sgcol = shade((240, 220, 160), 0.90)
+        for gun in getattr(c, "self_guns", []):
+            ang = gun["ang"]
+            sx = cx + int(math.cos(ang) * self_ring)
+            sy = cy + int(math.sin(ang) * self_ring)
+            blen = 5 + int(3 * zoom)
+            bx = sx + int(math.cos(ang) * blen)
+            by = sy + int(math.sin(ang) * blen)
+            pygame.draw.line(surf, sgcol, (sx, sy), (bx, by), 2)
+            pygame.draw.circle(surf, sgcol, (sx, sy), 4)
+            pygame.draw.circle(surf, shade((60, 70, 82), 0.85), (sx, sy), 6, 1)
         # ---- 名称 / 状态（压一块半透明底板，避免被网格与厂区吃掉）----
         lcol = shade(col, 0.92) if c.hp > 0 else TUI["subtle"]
         name = f"{c.name}  Lv{c.dev} · 人口 {c.pop:.0f}"
@@ -23878,6 +25464,7 @@ class Game:
             "station_lv": lv,
             "turrets": sc["turrets"][lv],
             "main_guns": lv,
+            "self_guns": self.colony_self_gun_count(c),
             "armor": sc["armor"][lv],
             "hp_bonus": sc["hp_bonus"][lv],
             "shield": getattr(c, "shield", 0.0),
@@ -24911,8 +26498,24 @@ class Game:
                 col_v = VISUAL["orange"]
             elif rid == "drugs" and getattr(c, "short_drugs", False):
                 col_v = VISUAL["orange"]
+            t_in = float(getattr(c, "trade_in", {}).get(rid, 0.0))
+            t_out = float(getattr(c, "trade_out", {}).get(rid, 0.0))
+            mark = ""
+            arrow_col = col_v
+            if t_in > 0.01 and t_out > 0.01:
+                mark = "↕"
+                arrow_col = VISUAL["accent"]
+            elif t_in > 0.01:
+                mark = "↓"
+                arrow_col = VISUAL["green"]
+            elif t_out > 0.01:
+                mark = "↑"
+                arrow_col = VISUAL["orange"]
             ui_text_right(surf, f"{val:.0f}", FONT_MONO_S, col_v,
-                          cell.right - 3, cell.y + 1)
+                          cell.right - (10 if mark else 3), cell.y + 1)
+            if mark:
+                draw_text(surf, mark, FONT_SMALL, arrow_col,
+                          cell.right - 9, cell.y + 2)
 
     def _draw_colony_income_panel(self, surf, rect, c, parts):
         pygame.draw.rect(surf, TUI["panel"], rect)
@@ -24974,9 +26577,10 @@ class Game:
                          (rect.right - 10, rect.bottom - 38), 1)
         if d["station_lv"] > 0:
             txt = (f"炮台 {d['turrets']} · 主炮 {d['main_guns']} · "
+                   f"自卫炮 {d['self_guns']} · "
                    f"护盾 {d['shield']:.0f}/{d['max_shield']:.0f}")
         else:
-            txt = "无空间站 · 未部署防御炮台"
+            txt = f"无空间站 · 城区自卫炮 {d['self_guns']} 座"
         draw_text(surf, ui_fit_text(FONT_SMALL, txt, rect.width - 20),
                   FONT_SMALL, TUI["inactive"], rect.x + 10, rect.bottom - 32)
         draw_text(surf, f"巡逻上限 {d['patrol_cap']} · 开采舰 {len(getattr(c, 'miners', []))}/"
@@ -25562,13 +27166,13 @@ def main():
         traceback.print_exc()
     finally:
         try:
-            if game is not None and getattr(game, "state", "") in ("playing", "shop"):
+            if game is not None:
                 game.save_game(silent=True)
         except Exception:
             pass
         pygame.quit()
         sys.exit()
-    if game.state in ("playing", "shop"):
+    if game.state in SAVEABLE_STATES:
         game.save_game(silent=True)
     pygame.quit(); sys.exit()
 

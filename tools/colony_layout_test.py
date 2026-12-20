@@ -5,12 +5,15 @@
   2. 行政区色块轮廓明显不规则；
   3. 小聚落按迷你殖民地布局生成，连接路为弯折链路，带同类型微型工业；
   4. 缩远后聚落不会整片消失（只让细节让位于色块）；
-  5. 产业随等级放大且互不重叠。
+  5. 产业随等级放大且互不重叠；
+  6. 相邻殖民地的城区贴图沿行政区边界裁剪，不互相覆盖。
 """
 import math
 import os
 import random
 import sys
+
+import pygame
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -170,6 +173,12 @@ def main():
 
     # ---------- 规模系数 / 人口门槛：人口不超过 2000 不生成小聚落 ----------
     assert g._colony_network_extra() >= 1
+    _saved_colonies = g.colonies
+    try:
+        g.colonies = [object()] * 20
+        assert g._colony_network_extra() == 19, "候选地可无限补充，殖民地数量档不应封顶"
+    finally:
+        g.colonies = _saved_colonies
     assert g._colony_meta_scale(a) > 1.0
     for f in mod.COLONY_FACILITY_ORDER:
         a.facilities[f] = 1
@@ -184,7 +193,7 @@ def main():
     assert getattr(a, "_settlement_cache")[1]["sites"], \
         "人口超过 2000 后应重新生成小聚落"
     a.pop = 2300.0
-    print("[meta] ok  殖民地数量档=%d，规模系数=%.2f；人口<=2000 不生成、2100 生成" % (
+    print("[meta] ok  殖民地数量档=%d（不封顶），规模系数=%.2f；人口<=2000 不生成、2100 生成" % (
         g._colony_network_extra(), g._colony_meta_scale(a)))
 
     # ---------- 远景 LOD：缩远后仍保留聚落（恢复常规产业配置，避免测试
@@ -308,6 +317,31 @@ def main():
                    for e in fresh for p in polys2.values()), \
         "常规刷新生成的敌人落进了行政区"
     print("[spawn] ok  7 座高人口殖民地：辖区超出旧拒止圈的部分同样会推出刷新点")
+
+    # ---------- 同城效应：相邻殖民地城区按各自行政区裁剪，互不覆盖 ----------
+    # 七座殖民地都已调成 10000 人口；放大城区波瓣后，如果只按圆形范围绘制，
+    # 城区贴图会互相压住。这里直接比较各城区贴图的 alpha 掩码。
+    g.player.camera_zoom = 1.0
+    g.player.pos = c0.pos + mod.Vector2(0, -3000)
+    g.draw(mod.screen)
+    masks = []
+    for cc in g.colonies:
+        cache = getattr(cc, "_fabric_cache", None)
+        assert cache is not None, "缺少城区肌理缓存：%s" % cc.name
+        masks.append((cc, pygame.mask.from_surface(cache[1], 1), cache[2]))
+    fabric_overlaps = []
+    for i in range(len(masks)):
+        for j in range(i + 1, len(masks)):
+            c1, m1, f1 = masks[i]
+            c2, m2, f2 = masks[j]
+            off = (int(round((c2.pos.x - c1.pos.x) * 1.0 + f1 - f2)),
+                   int(round((c2.pos.y - c1.pos.y) * 1.0 + f1 - f2)))
+            area = m1.overlap_area(m2, off)
+            if area:
+                fabric_overlaps.append((c1.name, c2.name, area))
+    assert not fabric_overlaps, "城区贴图互相覆盖：%s" % fabric_overlaps
+    print("[cityfit] ok  7 座高人口殖民地的城区贴图两两没有覆盖")
+
     print("colony layout test passed")
 
 

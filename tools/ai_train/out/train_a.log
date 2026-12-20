@@ -1,0 +1,71 @@
+﻿python : F:\python\Ver 1\.pylibs\cma\s.py:17: UserWarning: Could not import matplotlib.pyplot, therefore ``cma.plot()``
+ etc. is not available
+所在位置 行:1 字符: 199
++ ... CODE = "1"; python -m tools.ai_train.train --mode a --gens 12 --popsi ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (F:\python\Ver 1...s not available:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  _warnings.warn('Could not import matplotlib.pyplot, therefore'
+[A] start(prior/default) mean reward=0.6352
+[A] gen 1/12 best=1.0878 (gen best=1.0878) start=0.6352 wall=58.2s
+[A] gen 2/12 best=1.0979 (gen best=1.0979) start=0.6352 wall=79.5s
+[A] gen 3/12 best=1.3679 (gen best=1.3679) start=0.6352 wall=93.6s
+[A] gen 4/12 best=1.3679 (gen best=1.1097) start=0.6352 wall=75.8s
+[A] gen 5/12 best=1.3679 (gen best=1.3258) start=0.6352 wall=36.9s
+[A] gen 6/12 best=1.3679 (gen best=1.1209) start=0.6352 wall=60.3s
+[A] gen 7/12 best=1.3679 (gen best=1.0832) start=0.6352 wall=86.0s
+[A] gen 8/12 best=1.3679 (gen best=1.1761) start=0.6352 wall=85.0s
+[A] gen 9/12 best=1.3679 (gen best=1.3051) start=0.6352 wall=76.2s
+[A] gen 10/12 best=1.4181 (gen best=1.4181) start=0.6352 wall=90.0s
+[A] gen 11/12 best=1.4181 (gen best=1.3312) start=0.6352 wall=87.7s
+[A] gen 12/12 best=1.4181 (gen best=1.0857) start=0.6352 wall=57.1s
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[A] done best=1.4181 params={"standoff_SCREEN": 404.91343955280513, "standoff_CLOSE": 347.79960980385886, "standoff_HOLD": 600.2424493253399, "advance_rate": 0.6179741490949227, "max_advance": 201.21656177838412, "retreat_rate": 72.51925607112689, "overrun_speed": 1.1196836573339233, "cover_radius": 84.2061100280163, "cover_reduction": 0.1997193874871903, "separation": 16.000743086770864, "slot_reach": 24.694716336543333, "rearm_amount": 0.796814380471086, "rearm_time": 8.40282886852139, "overrun_range": 91.41881901549621, "screen_fwd": 1.0667598594362833, "screen_lat": 1.0813233451732085, "close_fwd": 0.8551024571131491, "close_lat": 0.9124842039938353, "hold_fwd": 1.1042286800026693, "hold_lat": 1.0977749384833646, "wedge_fwd": 0.9038740315725774, "wedge_lat": 0.9922076414546548, "skirmish_fwd": 0.9253381835363834, "skirmish_lat": 1.1324003998865124, "support_back": 0.8065488290684045, "support_lat": 0.9457523831015768, "flank_fwd": 0.8942241961027946, "flank_side": 0.8185019289958587, "flank_lat": 0.989943359543779, "support_gap": 59.15384758191693, "adv_player_bonus": 1.1395081598363404, "retreat_cohesion": 0.6354714385167908, "overrun_cohesion": 0.12107389248396894, "guard_intel_grace": 0.7583495725994716, "budget_rate": 1.1585838058928672, "budget_start": 3.292935470307525, "budget_cap": 4.491686218207958, "state_switch_margin": 0.15940082198215752, "min_switch_interval": 5.492098274040225}

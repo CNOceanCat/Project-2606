@@ -1,0 +1,63 @@
+﻿[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[B] batch 1/10 eps=0.40 trans=278 upd=278 reward=0.7293 q_states=44 wall=27.7s
+[B] batch 2/10 eps=0.36 trans=283 upd=283 reward=0.2876 q_states=60 wall=12.1s
+[B] batch 3/10 eps=0.32 trans=279 upd=279 reward=0.3133 q_states=69 wall=30.6s
+[B] batch 4/10 eps=0.28 trans=279 upd=279 reward=0.2479 q_states=72 wall=28.1s
+[B] batch 5/10 eps=0.24 trans=268 upd=268 reward=0.2096 q_states=73 wall=26.3s
+[B] batch 6/10 eps=0.20 trans=283 upd=283 reward=0.5261 q_states=78 wall=32.0s
+[B] batch 7/10 eps=0.16 trans=283 upd=283 reward=0.2038 q_states=81 wall=32.1s
+[B] batch 8/10 eps=0.12 trans=276 upd=276 reward=0.4035 q_states=83 wall=29.4s
+[B] batch 9/10 eps=0.08 trans=279 upd=279 reward=0.3075 q_states=83 wall=31.1s
+[B] batch 10/10 eps=0.05 trans=268 upd=268 reward=0.1800 q_states=85 wall=28.7s
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[deps] 检查依赖...
+pygame 2.6.1 (SDL 2.28.4, Python 3.12.10)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+[deps] 依赖完整
+[B] done {"batches": 10, "episodes": 240, "q_states": 85, "mean_reward": 0.3409}

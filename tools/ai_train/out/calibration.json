@@ -1,0 +1,75 @@
+{
+ "tuning": {
+  "enemy_dmg": 1.0,
+  "spawn_rate": 1.0,
+  "director": 1.0,
+  "spawn": 1.0,
+  "enemy_hp": 1.0,
+  "growth": 1.0
+ },
+ "recommended_values": {
+  "DIFFICULTY[1].enemy_dmg": 0.65,
+  "DIFFICULTY[1].spawn_rate": 0.78,
+  "DIFFICULTY[1].enemy_hp": 0.7,
+  "DIRECTOR.allow_base": 10.0,
+  "DIRECTOR.allow_per_sec": 0.5,
+  "SPAWN.base_interval": 6.0,
+  "SPAWN.min_interval": 1.4,
+  "BALANCE.enemy_scale_per_sec": 0.00454545,
+  "BALANCE.enemy_damage_scale_per_sec": 0.00111111,
+  "BALANCE.armor_scale_per_sec": 0.00083333
+ },
+ "final_deviation": 0.673,
+ "final_mean": {
+  "combat_frac": 0.974,
+  "dmg_per_min": 111.8033,
+  "dmg_support_offline": 138.5667,
+  "dmg_support_online": 533.7667,
+  "dmg_taken": 672.3333,
+  "drill_line_frac": 0.4273,
+  "duration": 363.2,
+  "flank_rate": 0.5727,
+  "hp_end_frac": 0.0363,
+  "hp_mean_frac": 0.8213,
+  "hp_min_frac": 0.0363,
+  "intel_mean": 0.63,
+  "kills": 109.6667,
+  "kills_per_min": 17.8867,
+  "late_dmg_per_min": 189.4067,
+  "near_mean": 583.5,
+  "peak_alive": 85.6667,
+  "peak_combat": 73.3333,
+  "state_close_frac": 0.1193,
+  "state_coverage": 0.5927,
+  "state_hold_frac": 0.4563,
+  "state_screen_frac": 0.4243,
+  "support_frac": 0.5687,
+  "survived": 0.0,
+  "switch_per_squad_min": 1.0933,
+  "total_squad_samples": 42209.0
+ },
+ "pressure_ratio": 0.9631,
+ "history": [
+  {
+   "tag": "baseline(policy)",
+   "tuning": {
+    "enemy_dmg": 1.0,
+    "spawn_rate": 1.0,
+    "director": 1.0,
+    "spawn": 1.0,
+    "enemy_hp": 1.0,
+    "growth": 1.0
+   },
+   "deviation": 0.673,
+   "deviation_details": {
+    "dmg_per_min": 0.014,
+    "kills_per_min": 0.572,
+    "hp_mean_frac": 0.246,
+    "hp_end_frac": 0.043,
+    "duration": 0.265,
+    "peak_alive": 0.673
+   },
+   "pressure_ratio": 0.9631
+  }
+ ]
+}

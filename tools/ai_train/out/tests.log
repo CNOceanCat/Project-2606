@@ -1,0 +1,72 @@
+﻿=== ai_policy_test.py exit=0 ===
+[ai_policy_test] policy state=SCREEN/LINE budget=3.50
+[ai_policy_test] ALL OK
+=== colony_economy_test.py exit=0 ===
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+=== colony_layout_test.py exit=0 ===
+    + CategoryInfo          : NotSpecified: (libpng warning:...ct sRGB profile:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+=== colony_raid_test.py exit=0 ===
+[raid] power_mult=1.0 power=100 units=4 targets=2
+colony_raid_test PASS
+=== colony_supply_test.py exit=0 ===
+[loop] ok  120 帧整局推进，商船 1 艘
+colony_supply_test PASS seed=2606
+=== colony_test.py exit=0 ===
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+=== control_test.py exit=0 ===
+[tid] ok  range=2600
+[settings] ok  选项切换 / 新局继承 / 存读档
+=== director_test.py exit=0 ===
+[dir] boss modules ok (2 模块 20% 减伤 -> 拆光恢复)
+[dir] PASS
+=== enemy_base_test.py exit=0 ===
+no pop cap ok
+ALL OK
+=== flux_test.py exit=0 ===
+[dtype] ok  kinetic-vs-shield=20.0 HE-vs-shield=5.0 kinetic-vs-armor=2.0 HE-vs-armor=5.0
+[hullmod] ok  icon=26x26 flux_capacity=100
+=== meta_test.py exit=0 ===
+[skill] ok  invuln=0.0s
+[archive] ok  entries=16 unlocked=30
+=== net_tags_test.py exit=0 ===
+migration ok
+ALL OK
+=== nuclear_consequence_test.py exit=0 ===
+ 
+libpng warning: iCCP: known incorrect sRGB profile
+=== nuclear_doctrine_test.py exit=0 ===
+save/load ok
+ALL OK
+=== nuclear_test.py exit=0 ===
+sound assignment ok
+ALL OK
+=== nuke_arsenal_test.py exit=0 ===
+ 
+libpng warning: iCCP: known incorrect sRGB profile
+=== radar_test.py exit=0 ===
+save/load ok
+ALL OK
+=== refit_test.py exit=0 ===
+[deps] 依赖完整
+[refit] ok  mounts=6 op=12/80 owned={'railgun_light': 1}
+=== smoke_test.py exit=0 ===
+[deps] 依赖完整
+[smoke] ok  frames=36000  time=300.0s  enemies_max=91  proj_max=7  kills=34  gold=58
+=== systems_test.py exit=0 ===
+[colony] ok  dev=2 facilities=2 pop=180 maxhp=250
+[save] ok  colony_dev=2 nukes={'emp': 0}
+=== threat_lpc_test.py exit=0 ===
+[threat] ok  level=4 spawn=1.7 drop=2.0 elite=0.34
+[lpc] ok  op=5 wing=2 回收正常
+=== timed_systems_test.py exit=0 ===
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+=== ui_list_network_test.py exit=0 ===
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile
+=== ui_test.py exit=0 ===
+libpng warning: iCCP: known incorrect sRGB profile
+libpng warning: iCCP: known incorrect sRGB profile

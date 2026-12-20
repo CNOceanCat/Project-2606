@@ -56,8 +56,14 @@ def main(seed=2606):
     g._site_name_seq = len(cfg["names"])
     assert g._spawn_one_site(), "第二轮候选地生成失败"
     assert "-2" in g.sites[-1].name, g.sites[-1].name
-    print("[sites] ok  常驻 %d 处，清空后可无限补充，第二轮命名=%s"
-          % (len(g.sites), g.sites[-1].name))
+    spread = cfg["dist_growth"] * len(g.colonies)
+    lo = cfg["spawn_dist"][0] + spread
+    hi = cfg["spawn_dist"][1] + spread
+    for _site in g.sites:
+        _d = _site.pos.distance_to(c0.pos)
+        assert lo - 1.0 <= _d <= hi + 1.0, (_d, lo, hi)
+    print("[sites] ok  常驻 %d 处，清空后可无限补充，第二轮命名=%s，单殖民地前沿 %.0f–%.0f"
+          % (len(g.sites), g.sites[-1].name, lo, hi))
 
     # ================= ② 流通度与距离挂钩 =================
     g.colonies.clear()
@@ -139,7 +145,10 @@ def main(seed=2606):
     a.facilities["mining"] = 1
     g.update_colony_miners(a, 0.1)
     cap = g.colony_miner_cap(a)
-    assert cap == 2 and len(a.miners) == cap, (cap, len(a.miners))
+    assert cap == 8 and len(a.miners) == cap, (cap, len(a.miners))
+    a.facilities["mining"] = 5
+    assert g.colony_miner_cap(a) == 20
+    a.facilities["mining"] = 1
     # 领空内掉落：牵引光束直接回收
     gem_close = mod.Gem(a.pos + mod.Vector2(260, 0), 90)
     g.gems.append(gem_close)

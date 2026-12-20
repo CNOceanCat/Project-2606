@@ -1,0 +1,82 @@
+{
+ "meta": {
+  "measured_at": "2026-12-20T10:25:49",
+  "game_sha256": "b97900cf63127fdfe290b79008ff1d30ea9286b3bacc49b6d711d97fc939bbeb",
+  "cpu_count": 12
+ },
+ "cases": [
+  {
+   "scenario": "scout",
+   "bot": "circle",
+   "seconds": 60.0,
+   "wall_seconds": 0.9,
+   "sim_seconds_per_wall_second": 67.0,
+   "dmg_per_min": 0.0,
+   "kills": 5
+  },
+  {
+   "scenario": "siege",
+   "bot": "circle",
+   "seconds": 60.0,
+   "wall_seconds": 1.33,
+   "sim_seconds_per_wall_second": 45.2,
+   "dmg_per_min": 17.3,
+   "kills": 0
+  },
+  {
+   "scenario": "combined",
+   "bot": "circle",
+   "seconds": 90.0,
+   "wall_seconds": 2.04,
+   "sim_seconds_per_wall_second": 44.2,
+   "dmg_per_min": 22.13,
+   "kills": 16
+  },
+  {
+   "scenario": "late",
+   "bot": "circle",
+   "seconds": 90.0,
+   "wall_seconds": 2.49,
+   "sim_seconds_per_wall_second": 36.2,
+   "dmg_per_min": 139.47,
+   "kills": 27
+  },
+  {
+   "scenario": "live",
+   "bot": "circle",
+   "seconds": 300.0,
+   "wall_seconds": 26.73,
+   "sim_seconds_per_wall_second": 11.2,
+   "dmg_per_min": 124.89,
+   "kills": 98
+  },
+  {
+   "scenario": "scout",
+   "bot": "kite",
+   "seconds": 60.0,
+   "wall_seconds": 1.37,
+   "sim_seconds_per_wall_second": 43.8,
+   "dmg_per_min": 0.0,
+   "kills": 6
+  },
+  {
+   "scenario": "scout",
+   "bot": "brawler",
+   "seconds": 60.0,
+   "wall_seconds": 1.82,
+   "sim_seconds_per_wall_second": 33.0,
+   "dmg_per_min": 207.9,
+   "kills": 9
+  },
+  {
+   "scenario": "scout",
+   "bot": "strafe",
+   "seconds": 60.0,
+   "wall_seconds": 1.17,
+   "sim_seconds_per_wall_second": 51.2,
+   "dmg_per_min": 0.0,
+   "kills": 6
+  }
+ ],
+ "total_wall_seconds": 37.8
+}

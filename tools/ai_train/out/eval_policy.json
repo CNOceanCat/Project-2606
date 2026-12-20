@@ -1,0 +1,648 @@
+{
+ "rows": [
+  {
+   "scenario": "live",
+   "seed": 2606,
+   "bot": "circle",
+   "metrics": {
+    "duration": 292.2,
+    "ended_state": "dead",
+    "survived": 0,
+    "hp_end_frac": 0.006,
+    "hp_min_frac": 0.006,
+    "hp_mean_frac": 0.801,
+    "dmg_taken": 515.2,
+    "dmg_per_min": 105.77,
+    "late_dmg_per_min": 169.72,
+    "dmg_support_online": 434.1,
+    "dmg_support_offline": 81.1,
+    "kills": 98,
+    "kills_per_min": 20.12,
+    "peak_alive": 54,
+    "peak_combat": 46,
+    "state_close_frac": 0.212,
+    "state_screen_frac": 0.66,
+    "state_hold_frac": 0.128,
+    "drill_line_frac": 0.79,
+    "flank_rate": 0.21,
+    "state_coverage": 0.667,
+    "switch_per_squad_min": 1.35,
+    "intel_mean": 0.565,
+    "support_frac": 0.529,
+    "near_mean": 552.2,
+    "combat_frac": 0.97,
+    "total_squad_samples": 31037,
+    "dim_intel": {
+     "0": 0.02,
+     "1": 0.494,
+     "2": 0.113,
+     "3": 0.372
+    },
+    "dim_dist": {
+     "0": 0.054,
+     "1": 0.198,
+     "2": 0.432,
+     "3": 0.316
+    },
+    "dim_bias": {
+     "0": 0.412,
+     "1": 0.232,
+     "2": 0.212,
+     "3": 0.143
+    },
+    "dim_strength": {
+     "0": 0.03,
+     "1": 0.035,
+     "2": 0.935
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "0": 0.471,
+     "1": 0.529
+    }
+   },
+   "reward": 2.7477
+  },
+  {
+   "scenario": "live",
+   "seed": 2608,
+   "bot": "circle",
+   "metrics": {
+    "duration": 508.9,
+    "ended_state": "dead",
+    "survived": 0,
+    "hp_end_frac": 0.035,
+    "hp_min_frac": 0.035,
+    "hp_mean_frac": 0.772,
+    "dmg_taken": 918.2,
+    "dmg_per_min": 108.26,
+    "late_dmg_per_min": 146.91,
+    "dmg_support_online": 714.9,
+    "dmg_support_offline": 203.3,
+    "kills": 161,
+    "kills_per_min": 18.98,
+    "peak_alive": 134,
+    "peak_combat": 111,
+    "state_close_frac": 0.146,
+    "state_screen_frac": 0.161,
+    "state_hold_frac": 0.693,
+    "drill_line_frac": 0.036,
+    "flank_rate": 0.964,
+    "state_coverage": 0.667,
+    "switch_per_squad_min": 0.99,
+    "intel_mean": 0.717,
+    "support_frac": 0.693,
+    "near_mean": 557.5,
+    "combat_frac": 0.982,
+    "total_squad_samples": 67903,
+    "dim_intel": {
+     "0": 0.012,
+     "1": 0.312,
+     "2": 0.084,
+     "3": 0.591
+    },
+    "dim_dist": {
+     "0": 0.055,
+     "1": 0.161,
+     "2": 0.454,
+     "3": 0.33
+    },
+    "dim_bias": {
+     "0": 0.467,
+     "1": 0.105,
+     "2": 0.376,
+     "3": 0.052
+    },
+    "dim_strength": {
+     "0": 0.018,
+     "1": 0.021,
+     "2": 0.961
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 0.947,
+     "1": 0.053
+    },
+    "dim_support": {
+     "0": 0.307,
+     "1": 0.693
+    }
+   },
+   "reward": 2.7871
+  },
+  {
+   "scenario": "live",
+   "seed": 2607,
+   "bot": "circle",
+   "metrics": {
+    "duration": 288.5,
+    "ended_state": "dead",
+    "survived": 0,
+    "hp_end_frac": 0.068,
+    "hp_min_frac": 0.068,
+    "hp_mean_frac": 0.891,
+    "dmg_taken": 583.6,
+    "dmg_per_min": 121.38,
+    "late_dmg_per_min": 251.59,
+    "dmg_support_online": 452.3,
+    "dmg_support_offline": 131.3,
+    "kills": 70,
+    "kills_per_min": 14.56,
+    "peak_alive": 69,
+    "peak_combat": 63,
+    "state_close_frac": 0.0,
+    "state_screen_frac": 0.452,
+    "state_hold_frac": 0.548,
+    "drill_line_frac": 0.456,
+    "flank_rate": 0.544,
+    "state_coverage": 0.444,
+    "switch_per_squad_min": 0.94,
+    "intel_mean": 0.608,
+    "support_frac": 0.484,
+    "near_mean": 640.8,
+    "combat_frac": 0.97,
+    "total_squad_samples": 27687,
+    "dim_intel": {
+     "0": 0.019,
+     "1": 0.463,
+     "2": 0.103,
+     "3": 0.415
+    },
+    "dim_dist": {
+     "0": 0.038,
+     "1": 0.138,
+     "2": 0.335,
+     "3": 0.49
+    },
+    "dim_bias": {
+     "0": 0.632,
+     "1": 0.203,
+     "2": 0.136,
+     "3": 0.029
+    },
+    "dim_strength": {
+     "0": 0.03,
+     "1": 0.035,
+     "2": 0.935
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "0": 0.516,
+     "1": 0.484
+    }
+   },
+   "reward": 2.9953
+  },
+  {
+   "scenario": "scout",
+   "seed": 2606,
+   "bot": "circle",
+   "metrics": {
+    "duration": 60.0,
+    "ended_state": "playing",
+    "survived": 1,
+    "hp_end_frac": 1.0,
+    "hp_min_frac": 1.0,
+    "hp_mean_frac": 1.0,
+    "dmg_taken": 0.0,
+    "dmg_per_min": 0.0,
+    "late_dmg_per_min": 0.0,
+    "dmg_support_online": 0.0,
+    "dmg_support_offline": 0.0,
+    "kills": 5,
+    "kills_per_min": 5.0,
+    "peak_alive": 9,
+    "peak_combat": 4,
+    "state_close_frac": 0.0,
+    "state_screen_frac": 1.0,
+    "state_hold_frac": 0.0,
+    "drill_line_frac": 1.0,
+    "flank_rate": 0.0,
+    "state_coverage": 0.111,
+    "switch_per_squad_min": 0.0,
+    "intel_mean": 0.321,
+    "support_frac": 0.0,
+    "near_mean": 931.8,
+    "combat_frac": 1.0,
+    "total_squad_samples": 535,
+    "dim_intel": {
+     "0": 0.05,
+     "1": 0.723,
+     "2": 0.222,
+     "3": 0.004
+    },
+    "dim_dist": {
+     "1": 0.024,
+     "2": 0.142,
+     "3": 0.834
+    },
+    "dim_bias": {
+     "0": 1.0
+    },
+    "dim_strength": {
+     "1": 1.0
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "0": 1.0
+    }
+   },
+   "reward": -0.0556
+  },
+  {
+   "scenario": "siege",
+   "seed": 2606,
+   "bot": "circle",
+   "metrics": {
+    "duration": 60.0,
+    "ended_state": "playing",
+    "survived": 1,
+    "hp_end_frac": 1.0,
+    "hp_min_frac": 1.0,
+    "hp_mean_frac": 1.0,
+    "dmg_taken": 6.4,
+    "dmg_per_min": 6.4,
+    "late_dmg_per_min": 21.33,
+    "dmg_support_online": 6.4,
+    "dmg_support_offline": 0.0,
+    "kills": 0,
+    "kills_per_min": 0.0,
+    "peak_alive": 9,
+    "peak_combat": 4,
+    "state_close_frac": 0.0,
+    "state_screen_frac": 1.0,
+    "state_hold_frac": 0.0,
+    "drill_line_frac": 0.146,
+    "flank_rate": 0.854,
+    "state_coverage": 0.222,
+    "switch_per_squad_min": 1.0,
+    "intel_mean": 0.321,
+    "support_frac": 1.0,
+    "near_mean": 726.4,
+    "combat_frac": 1.0,
+    "total_squad_samples": 535,
+    "dim_intel": {
+     "0": 0.05,
+     "1": 0.723,
+     "2": 0.222,
+     "3": 0.004
+    },
+    "dim_dist": {
+     "0": 0.013,
+     "1": 0.105,
+     "2": 0.241,
+     "3": 0.641
+    },
+    "dim_bias": {
+     "0": 1.0
+    },
+    "dim_strength": {
+     "1": 1.0
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "1": 1.0
+    }
+   },
+   "reward": 0.08
+  },
+  {
+   "scenario": "combined",
+   "seed": 2606,
+   "bot": "circle",
+   "metrics": {
+    "duration": 90.0,
+    "ended_state": "playing",
+    "survived": 1,
+    "hp_end_frac": 1.0,
+    "hp_min_frac": 1.0,
+    "hp_mean_frac": 1.0,
+    "dmg_taken": 4.5,
+    "dmg_per_min": 3.0,
+    "late_dmg_per_min": 0.0,
+    "dmg_support_online": 4.5,
+    "dmg_support_offline": 0.0,
+    "kills": 13,
+    "kills_per_min": 8.67,
+    "peak_alive": 13,
+    "peak_combat": 6,
+    "state_close_frac": 0.006,
+    "state_screen_frac": 0.994,
+    "state_hold_frac": 0.0,
+    "drill_line_frac": 1.0,
+    "flank_rate": 0.0,
+    "state_coverage": 0.222,
+    "switch_per_squad_min": 1.97,
+    "intel_mean": 0.768,
+    "support_frac": 0.651,
+    "near_mean": 498.5,
+    "combat_frac": 0.194,
+    "total_squad_samples": 280,
+    "dim_intel": {
+     "0": 0.031,
+     "1": 0.174,
+     "2": 0.144,
+     "3": 0.651
+    },
+    "dim_dist": {
+     "0": 0.006,
+     "1": 0.031,
+     "2": 0.123,
+     "3": 0.84
+    },
+    "dim_bias": {
+     "0": 0.917,
+     "3": 0.083
+    },
+    "dim_strength": {
+     "0": 0.806,
+     "1": 0.148,
+     "2": 0.046
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "0": 0.349,
+     "1": 0.651
+    }
+   },
+   "reward": -0.0588
+  },
+  {
+   "scenario": "late",
+   "seed": 2606,
+   "bot": "circle",
+   "metrics": {
+    "duration": 90.0,
+    "ended_state": "playing",
+    "survived": 1,
+    "hp_end_frac": 0.89,
+    "hp_min_frac": 0.89,
+    "hp_mean_frac": 0.899,
+    "dmg_taken": 103.3,
+    "dmg_per_min": 68.87,
+    "late_dmg_per_min": 0.0,
+    "dmg_support_online": 103.3,
+    "dmg_support_offline": 0.0,
+    "kills": 21,
+    "kills_per_min": 14.0,
+    "peak_alive": 19,
+    "peak_combat": 12,
+    "state_close_frac": 0.0,
+    "state_screen_frac": 0.691,
+    "state_hold_frac": 0.309,
+    "drill_line_frac": 0.691,
+    "flank_rate": 0.309,
+    "state_coverage": 0.222,
+    "switch_per_squad_min": 1.44,
+    "intel_mean": 1.0,
+    "support_frac": 1.0,
+    "near_mean": 447.7,
+    "combat_frac": 1.0,
+    "total_squad_samples": 765,
+    "dim_intel": {
+     "3": 1.0
+    },
+    "dim_dist": {
+     "0": 0.172,
+     "1": 0.251,
+     "2": 0.329,
+     "3": 0.247
+    },
+    "dim_bias": {
+     "0": 0.356,
+     "1": 0.359,
+     "3": 0.285
+    },
+    "dim_strength": {
+     "1": 0.649,
+     "2": 0.351
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "1": 1.0
+    }
+   },
+   "reward": 0.7218
+  },
+  {
+   "scenario": "scout",
+   "seed": 2607,
+   "bot": "kite",
+   "metrics": {
+    "duration": 60.0,
+    "ended_state": "playing",
+    "survived": 1,
+    "hp_end_frac": 1.0,
+    "hp_min_frac": 1.0,
+    "hp_mean_frac": 1.0,
+    "dmg_taken": 0.0,
+    "dmg_per_min": 0.0,
+    "late_dmg_per_min": 0.0,
+    "dmg_support_online": 0.0,
+    "dmg_support_offline": 0.0,
+    "kills": 6,
+    "kills_per_min": 6.0,
+    "peak_alive": 9,
+    "peak_combat": 4,
+    "state_close_frac": 0.0,
+    "state_screen_frac": 1.0,
+    "state_hold_frac": 0.0,
+    "drill_line_frac": 1.0,
+    "flank_rate": 0.0,
+    "state_coverage": 0.111,
+    "switch_per_squad_min": 0.0,
+    "intel_mean": 0.321,
+    "support_frac": 0.0,
+    "near_mean": 597.3,
+    "combat_frac": 0.325,
+    "total_squad_samples": 174,
+    "dim_intel": {
+     "0": 0.05,
+     "1": 0.723,
+     "2": 0.222,
+     "3": 0.004
+    },
+    "dim_dist": {
+     "2": 0.189,
+     "3": 0.811
+    },
+    "dim_bias": {
+     "0": 1.0
+    },
+    "dim_strength": {
+     "0": 0.675,
+     "1": 0.325
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "0": 1.0
+    }
+   },
+   "reward": -0.0667
+  },
+  {
+   "scenario": "combined",
+   "seed": 2607,
+   "bot": "brawler",
+   "metrics": {
+    "duration": 60.0,
+    "ended_state": "playing",
+    "survived": 1,
+    "hp_end_frac": 0.291,
+    "hp_min_frac": 0.291,
+    "hp_mean_frac": 0.678,
+    "dmg_taken": 272.5,
+    "dmg_per_min": 272.5,
+    "late_dmg_per_min": 127.67,
+    "dmg_support_online": 76.0,
+    "dmg_support_offline": 196.5,
+    "kills": 17,
+    "kills_per_min": 17.0,
+    "peak_alive": 13,
+    "peak_combat": 6,
+    "state_close_frac": 0.003,
+    "state_screen_frac": 0.997,
+    "state_hold_frac": 0.0,
+    "drill_line_frac": 1.0,
+    "flank_rate": 0.0,
+    "state_coverage": 0.222,
+    "switch_per_squad_min": 2.22,
+    "intel_mean": 0.48,
+    "support_frac": 0.239,
+    "near_mean": 491.2,
+    "combat_frac": 0.363,
+    "total_squad_samples": 241,
+    "dim_intel": {
+     "0": 0.056,
+     "1": 0.512,
+     "2": 0.193,
+     "3": 0.239
+    },
+    "dim_dist": {
+     "0": 0.05,
+     "1": 0.075,
+     "2": 0.133,
+     "3": 0.742
+    },
+    "dim_bias": {
+     "0": 0.295,
+     "1": 0.129,
+     "2": 0.576
+    },
+    "dim_strength": {
+     "0": 0.637,
+     "1": 0.279,
+     "2": 0.084
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "0": 0.761,
+     "1": 0.239
+    }
+   },
+   "reward": 3.3237
+  },
+  {
+   "scenario": "late",
+   "seed": 2609,
+   "bot": "strafe",
+   "metrics": {
+    "duration": 60.0,
+    "ended_state": "playing",
+    "survived": 1,
+    "hp_end_frac": 0.564,
+    "hp_min_frac": 0.564,
+    "hp_mean_frac": 0.654,
+    "dmg_taken": 167.1,
+    "dmg_per_min": 167.1,
+    "late_dmg_per_min": 25.0,
+    "dmg_support_online": 167.1,
+    "dmg_support_offline": 0.0,
+    "kills": 10,
+    "kills_per_min": 10.0,
+    "peak_alive": 20,
+    "peak_combat": 12,
+    "state_close_frac": 0.0,
+    "state_screen_frac": 0.47,
+    "state_hold_frac": 0.53,
+    "drill_line_frac": 0.47,
+    "flank_rate": 0.53,
+    "state_coverage": 0.222,
+    "switch_per_squad_min": 1.0,
+    "intel_mean": 1.0,
+    "support_frac": 1.0,
+    "near_mean": 387.9,
+    "combat_frac": 1.0,
+    "total_squad_samples": 1605,
+    "dim_intel": {
+     "3": 1.0
+    },
+    "dim_dist": {
+     "0": 0.034,
+     "1": 0.267,
+     "2": 0.697,
+     "3": 0.002
+    },
+    "dim_bias": {
+     "0": 0.809,
+     "1": 0.191
+    },
+    "dim_strength": {
+     "2": 1.0
+    },
+    "dim_ammo": {
+     "1": 1.0
+    },
+    "dim_phase": {
+     "0": 1.0
+    },
+    "dim_support": {
+     "1": 1.0
+    }
+   },
+   "reward": 2.043
+  }
+ ]
+}

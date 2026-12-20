@@ -138,7 +138,8 @@ def main():
     g.mobile_launchers = []
     c.facilities["launcher_garage"] = 1
     g.ensure_mobile_launchers()
-    assert len(g.mobile_launchers) == 1
+    per_garage = mod.MOBILE_LAUNCHER_CFG["per_garage"]
+    assert len(g.mobile_launchers) == per_garage, len(g.mobile_launchers)
     g.draw(mod.screen)       # 覆盖移动发射车世界绘制与 HUD 姿态/NC3 状态
     launcher = g.mobile_launchers[0]
     assert int(launcher["ammo"]) == 1
@@ -257,8 +258,8 @@ def main():
         assert g2.load_game()
         c2 = next(x for x in g2.colonies if x.name == "核心")
         assert c2.posture_override == "C4"
-        assert len(g2.mobile_launchers) == 1
-        assert int(g2.mobile_launchers[0]["ammo"]) == 1
+        assert len(g2.mobile_launchers) == per_garage
+        assert all(int(l["ammo"]) == 1 for l in g2.mobile_launchers)
         assert len(g2.nuclear.get("autonomous_queue", [])) == 1
         assert sorted(int(b.net_level) for b in g2.enemy_bases) == [1, 2]
     finally:

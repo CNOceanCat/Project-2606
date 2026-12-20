@@ -231,6 +231,12 @@ def test_population_demands_and_living(mod):
     assert c2.pop_flows["出生"] > 0.0 and c2.pop_flows["迁入"] > 0.0
     assert c2.pop_flows["死亡"] == 0.0 and c2.pop_flows["迁出"] == 0.0
 
+    # 交战时仍能缓慢增长，而不是被直接压成负增长。
+    c2.alert = 3.0
+    alert_pos = g.colony_pop_growth(c2)[0]
+    assert 0.0 < alert_pos < high_pos, (alert_pos, high_pos)
+    c2.alert = 0.0
+
     c2.famine = True
     c2.living = 0.0
     low_neg = g.colony_pop_growth(c2)[0]
@@ -238,7 +244,8 @@ def test_population_demands_and_living(mod):
     high_neg = g.colony_pop_growth(c2)[0]
     assert low_neg < 0.0 and high_neg < 0.0 and high_neg > low_neg, (low_neg, high_neg)
     assert set(c2.pop_flows) == {"出生", "迁入", "死亡", "迁出"}
-    assert c2.pop_flows["死亡"] < 0.0 and c2.pop_flows["迁出"] < 0.0
+    # 未本体受击时只产生迁出（多殖民地）；死亡只来自本体被攻击。
+    assert c2.pop_flows["死亡"] == 0.0 and c2.pop_flows["迁出"] < 0.0
     assert c2.pop_flows["出生"] == 0.0 and c2.pop_flows["迁入"] == 0.0
 
     # 生活水平还会拖累殖民地生产效率（归零时工业产出 -25%）。
@@ -389,6 +396,114 @@ def test_heavy_weapons_bonus(mod):
     print("[heavy-weapons] ok  巡逻队 / 空间站 / 殖民地本体伤害与攻速 +50%")
 
 
+def test_colony_self_defense(mod):
+    _mod, g = new_game()
+    c = add_colony(g, _mod, "自卫", pos=(0, 0))
+    c.dev = 1
+    c.pop = 0.0
+    assert g.colony_self_gun_count(c) == 2
+    c.dev = 5
+    c.pop = 8000.0
+    assert g.colony_self_gun_count(c) == 10
+    c.dev = 1
+    c.pop = 0.0
+    c.facilities["station"] = 0
+    c.facilities["ground_defense"] = 0
+
+    # 没有空间站 / 地面防御时，城区自卫炮也会开火。
+    g.enemies.clear()
+    g.projectiles.clear()
+    _spawn_enemy(_mod, g, c.pos + _mod.Vector2(150, 0))
+    c.self_guns = []
+    c._self_gun_n = -1
+    g.update_colony_self_defense(c, 0.001)
+    for gun in c.self_guns:
+        gun["cd"] = 0.0
+    g.projectiles.clear()
+    g.update_colony_self_defense(c, 0.001)
+    shots = [p for p in g.projectiles if p.owner == "player"]
+    assert shots, "殖民地在无空间站时没有自卫炮火"
+    # 重武器库存同样强化本体自卫炮：伤害 +50%。
+    self_dmg = []
+    for n in (0.0, 50.0):
+        c.stock["heavyweapons"] = n
+        g.enemies.clear()
+        g.projectiles.clear()
+        _spawn_enemy(_mod, g, c.pos + _mod.Vector2(150, 0))
+        c.self_guns = []
+        c._self_gun_n = -1
+        g.update_colony_self_defense(c, 0.001)
+        for gun in c.self_guns:
+            gun["cd"] = 0.0
+        g.projectiles.clear()
+        g.update_colony_self_defense(c, 0.001)
+        self_dmg.append(max((p.damage for p in g.projectiles if p.owner == "player"),
+                            default=0.0))
+    assert self_dmg[0] > 0.0, self_dmg
+    assert abs(self_dmg[1] / self_dmg[0] - 1.5) < 1e-6, self_dmg
+
+    # 超出本体自卫射程的目标不触发开火。
+    c.stock["heavyweapons"] = 0.0
+    g.enemies.clear()
+    g.projectiles.clear()
+    _spawn_enemy(_mod, g, c.pos + _mod.Vector2(560, 0))
+    c.self_guns = []
+    c._self_gun_n = -1
+    g.update_colony_self_defense(c, 0.001)
+    for gun in c.self_guns:
+        gun["cd"] = 0.0
+    g.projectiles.clear()
+    g.update_colony_self_defense(c, 0.001)
+    assert not [p for p in g.projectiles if p.owner == "player"], "殖民地自卫炮打了射程外的目标"
+    print("[self-defense] ok  无空间站也开火；2 / 10 座炮位随开发/人口增长；伤害受重武器 +50%")
+
+
+def test_colony_trade(mod):
+    _mod, g = new_game()
+    g.colonies.clear()
+    g.allies.clear()
+    a = add_colony(g, _mod, "出口港", pos=(0, 0))
+    b = add_colony(g, _mod, "进口港", pos=(900, 0))
+    g.recompute_colony_links()
+    assert any(l["to"] == b.uid for l in a.links), "测试殖民地之间没有链路"
+    a.pop = 0.0
+    b.pop = 1000.0
+    a.stock["food"] = 1000.0
+    for o in (a, b):
+        o.trade_in = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
+        o.trade_out = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
+
+    # A 有多余食物，B 有口粮需求：B 自动进口，A 只出口余量。
+    g.colony_trade_tick(b)
+    assert b.stock["food"] > 0.0, b.stock
+    assert a.stock["food"] < 1000.0, a.stock
+    assert b.trade_in.get("food", 0.0) > 0.0, b.trade_in
+    assert a.trade_out.get("food", 0.0) > 0.0, a.trade_out
+
+    # B 有冶炼厂却缺矿石：按生产投入进口，而不是只搬人口口粮。
+    b.facilities["refining"] = 1
+    a.stock["ore"] = 1000.0
+    for o in (a, b):
+        o.trade_in = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
+        o.trade_out = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
+    g.colony_trade_tick(b)
+    assert b.stock["ore"] > 0.0, b.stock
+    assert b.trade_in.get("ore", 0.0) > 0.0, b.trade_in
+    assert a.trade_out.get("ore", 0.0) > 0.0, a.trade_out
+
+    # 商船到港也按目的港缺口装货，不会把已满足的口粮再塞过去。
+    b.stock["food"] = 200.0
+    b.stock["ore"] = 0.0
+    a.stock["ore"] = 1000.0
+    for o in (a, b):
+        o.trade_in = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
+        o.trade_out = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
+    g._freighter_deliver(None, b, a)
+    assert b.trade_in.get("ore", 0.0) > 0.0, b.trade_in
+    assert b.trade_in.get("food", 0.0) == 0.0, b.trade_in
+    print("[trade] ok  需求进口 / 余量出口 / 商船按缺口卸货")
+
+
 def test_save_roundtrip(mod):
     c = mod.Colony(mod.Vector2(0, 0), "存档", [])
     for i, rid in enumerate(mod.COLONY_RES_ORDER):
@@ -441,6 +556,8 @@ def main():
     test_population_demands_and_living(mod)
     test_heavy_machinery_bonus(mod, g)
     test_heavy_weapons_bonus(mod)
+    test_colony_self_defense(mod)
+    test_colony_trade(mod)
     test_save_roundtrip(mod)
     test_ui_smoke(mod)
     print("colony economy test passed")

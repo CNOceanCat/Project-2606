@@ -64,10 +64,10 @@ def main():
 
     # 阶段推进：直接快进时间验证 P3/P4（不依赖 bot 存活）
     g.state = "playing"
-    g.time = 620.0
+    g.time = mod.PHASES[3]["t"] + 20.0
     g.update_director(1 / 60.0)
     assert g.phase >= 3, "P3 未推进: %s" % g.phase
-    g.time = 920.0
+    g.time = mod.PHASES[4]["t"] + 20.0
     g.update_director(1 / 60.0)
     assert g.phase >= 4, "P4 未推进: %s" % g.phase
     print("[dir] phase advance ok ->", g.phase, g.phase_info()["id"])
@@ -87,15 +87,15 @@ def main():
         mark = len(g.enemies)
         g.spawn_hunt_squad()
         kinds = [e.kind for e in g.enemies[mark:]]
-        assert len(kinds) >= 3 + (ph >= 2), (ph, kinds)
+        assert len(kinds) >= 2 + (ph >= 2), (ph, kinds)
         for k in must:
             assert k in kinds, (ph, k, kinds)
         assert all(e.has_player_info for e in g.enemies[mark:]), kinds
-    print("[dir] hunt squad ok (P2 4人 / P3 +精英 / P4 +S300+密集阵)")
+    print("[dir] hunt squad ok (P2 2人 / P3 +精英 / P4 +S300+密集阵)")
 
-    # 封锁带：P1 起在玩家→殖民地航路上撒火线，到期自动消失
+    # 封锁带：P2 起在玩家→殖民地航路上撒火线，到期自动消失
     g.enemies.clear()
-    g.phase = 1
+    g.phase = 2
     g.spawn_blockade()
     block = [e for e in g.enemies if getattr(e, "blockade_t", 0.0) > 0]
     assert len(block) >= 3, [e.kind for e in g.enemies]
@@ -109,7 +109,7 @@ def main():
 
     # 截击无人机群：巢穴 + 绕玩家盘旋的 UAV
     g.enemies.clear()
-    g.phase = 2
+    g.phase = 3
     g.spawn_interceptor_flight()
     hives = [e for e in g.enemies if getattr(e, "is_drone_hive", False)]
     uavs = [e for e in g.enemies if e.is_aircraft]
@@ -121,7 +121,7 @@ def main():
 
     # Boss 可拆模块：模块存活时减伤，拆光后恢复
     g.enemies.clear()
-    g.phase = 2
+    g.phase = 3
     boss = g.spawn_enemy(boss=True)
     mods = [e for e in g.enemies if e.boss_module is boss]
     assert len(mods) == 2, [e.kind for e in g.enemies]
@@ -137,7 +137,8 @@ def main():
     g.damage_enemy(boss, 100.0, by_player=False)
     raw_hit = hp1 - boss.hp
     assert dr_hit < raw_hit * 0.9, (dr_hit, raw_hit)
-    print("[dir] boss modules ok (2 模块 %d%% 减伤 -> 拆光恢复)" % int(36))
+    print("[dir] boss modules ok (2 模块 %d%% 减伤 -> 拆光恢复)"
+          % int(mod.BOSS_MODULE_CFG["dr_per_module"] * 200))
 
     print("[dir] PASS")
 
