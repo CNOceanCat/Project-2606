@@ -174,7 +174,6 @@ def audit():
     }
     rep["colony_items"] = list(merged_dict(A, "COLONY_ITEM_CFG"))
     rep["ai_cores"] = list(merged_dict(A, "AI_CORE_CFG"))
-    rep["skills"] = list(merged_dict(A, "SKILL_CFG"))
     rep["nukes"] = [k for k in merged_dict(A, "NUKE_CFG")
                     if k not in ("hotkey", "enemy_warn_time")]
 
@@ -275,9 +274,8 @@ def as_text(r):
         % (r["colony"]["levels"], len(r["colony"]["facilities"]),
            r["colony"]["station_turrets"], len(r["colony_items"]),
            len(r["ai_cores"])))
-    add("技能 %d ｜ 核弹 %d ｜ 事件 %d ｜ 事件档案 %d"
-        % (len(r["skills"]), len(r["nukes"]), r["events"]["total"],
-           r["event_archive"]))
+    add("核弹 %d ｜ 事件 %d ｜ 事件档案 %d"
+        % (len(r["nukes"]), r["events"]["total"], r["event_archive"]))
     add("")
     add("商店 %d 件 / 声明 %d 类"
         % (r["shop"]["total_skus"], len(r["shop"]["declared_categories"] or [])))

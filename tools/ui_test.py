@@ -12,16 +12,25 @@ def run(name, fn):
         steps.append((name, "FAIL")); traceback.print_exc()
 
 run("menu", lambda: setattr(g, "state", "menu"))
-run("database", lambda: (g.open_database(), g.draw(mod.screen)))
-run("db_tabs", lambda: [setattr(g, "db_tab", i) or g.draw(mod.screen) for i in range(len(g.DB_TABS))])
-def _db_detail():
-    g.db_tab = 0
-    g.unlock_archive("UNIT", "awacs")
-    g.db_sel = next(i for i, e in enumerate(g.db_cur_entries()) if e[2] == "awacs")
-    g.db_open_detail()
+run("explorer", lambda: (g.open_database(), g.draw(mod.screen)))
+run("explorer_tree", lambda: (g.explorer_navigate("LORE"), g.draw(mod.screen)))
+def _explorer_preview():
+    g.explorer_sel = 0
+    item = g.explorer_selected_item()
+    g.explorer_activate_item(item)
+    prev = g.explorer_preview_data()
+    assert prev["blocks"], "Markdown 预览不应为空"
     g.draw(mod.screen)
-run("db_detail", _db_detail)
-run("db_close", lambda: g.close_database())
+run("explorer_preview", _explorer_preview)
+def _explorer_json():
+    g.explorer_navigate("")
+    idx = next(i for i, it in enumerate(g.explorer_items) if it["name"].endswith(".json"))
+    g.explorer_sel = idx
+    prev = g.explorer_preview_data()
+    assert prev["blocks"], "JSON 预览不应为空"
+    g.draw(mod.screen)
+run("explorer_json", _explorer_json)
+run("explorer_close", lambda: g.close_database())
 run("shop", lambda: g.open_shop())
 run("shop_tab", lambda: [g.handle_event(mod.pygame.event.Event(mod.pygame.KEYDOWN, {"key": mod.pygame.K_e})) for _ in range(3)])
 run("shop_buy", lambda: g.buy_selected_shop_item())

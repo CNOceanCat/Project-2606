@@ -1,4 +1,4 @@
-"""威胁等级 / 精英 / 技能 / 研究点 回归测试。"""
+"""威胁等级 / 精英 / 研究点 回归测试（技能系统已移除）。"""
 import json
 import os
 import sys
@@ -69,33 +69,36 @@ def main():
         assert mate.hp > hp_before
     print("[elite] ok  types={}".format(sorted(kinds)))
 
-    # ---------- 技能 ----------
-    g.player.shield = g.player.max_shield
-    old_pos = g.player.pos.copy()
-    g.player.facing = mod.Vector2(1, 0)
-    assert g.activate_skill("dash")
-    assert g.player.pos.x > old_pos.x
-    assert not g.activate_skill("dash"), "冷却中不应再次触发"
-    assert g.skills["dash"] > 0
-    assert g.activate_skill("burst")
-    assert g.player.shield == 0, "护盾爆发应消耗全部护盾"
-    assert g.invuln > 0
-    g.update_skills(9.0)
-    assert g.skills["dash"] == 0
-    print("[skill] ok  invuln={:.1f}s".format(g.invuln))
+    # ---------- 技能系统已移除 ----------
+    assert not hasattr(mod, "SKILL_CFG"), "SKILL_CFG 应已移除"
+    for name in ("activate_skill", "try_board", "set_summon_target",
+                 "update_summon", "update_board", "update_skills",
+                 "summon_support", "draw_ability_fx"):
+        assert not hasattr(g, name), name
+    assert not hasattr(g, "skills"), "玩家技能冷却表应已移除"
+    assert not hasattr(g, "summon_target"), "集火目标应已移除"
+    print("[skill] removed ok")
 
-    # ---------- 档案库（替代研究点）----------
+    # ---------- 档案解锁 + 数据资源管理器 ----------
     g.spawn_unit("phalanx", g.player.pos + mod.Vector2(300, 0))
     assert "UNIT-phalanx" in g.archive["unlocked"]
-    g.open_database(); g.db_tab = 0
-    ents = g.db_cur_entries()
-    idx = next(i for i, e in enumerate(ents) if e[0] == "UNIT-phalanx")
-    g.db_sel = idx
-    g.handle_event(mod.pygame.event.Event(mod.pygame.KEYDOWN, {"key": mod.pygame.K_RETURN}))
-    assert g.db_detail_open and "UNIT-phalanx" in g.archive["read"]
+    g.open_database()
+    assert g.explorer_cwd == ""
+    g.explorer_navigate("LORE")
+    assert g.explorer_items, "resource/data/LORE 下应有文件"
+    g.explorer_sel = 0
+    g.explorer_activate_item()
+    assert g.explorer_focus == "preview"
+    prev = g.explorer_preview_data()
+    assert prev["blocks"], "Markdown 预览不应为空"
+    g.explorer_go_up()
+    assert g.explorer_cwd == ""
+    assert any(it["name"] == "LOGS" for it in g.explorer_items)
+    g.close_database()
     g2 = mod.Game()
     assert "UNIT-phalanx" in g2.archive["unlocked"]
-    print("[archive] ok  entries={} unlocked={}".format(len(ents), len(g2.archive["unlocked"])))
+    print("[explorer] ok  md_blocks={} unlocked={}".format(
+        len(prev["blocks"]), len(g2.archive["unlocked"])))
 
     # ---------- 清档 ----------
     for f in ("archive.json", "savegame_v10.json", "research.json"):

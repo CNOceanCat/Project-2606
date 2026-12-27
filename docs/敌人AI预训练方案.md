@@ -559,3 +559,27 @@ held-out bot：scout/kite dmg/min=0 kills/min=6.0；combined/brawler dmg/min=272
 - `calibrate.py --apply`：dev=**0.673**（≤0.85，早停），pressure_ratio=0.963，6 个数值旋钮全部 1.0，主文件难度常量未变；顺手修复了调参全 1.0 时 `--apply` 抛 `nothing changed` 的问题（改为打印无需修改）。
 - 全量回归：`tools/*_test.py` 23 个测试全部 PASS（含 `ai_policy_test.py`）。
 - 备注：本轮的 q/local_q 表更丰富，但 A 参数仍沿用上一版；若后续要继续提升 900s 压力，建议把 900s live 纳入 A 的奖励或做跨轮筛选，避免短场景过拟合。
+
+### 10.6 双线编制接入后的预训练（2026-12-27）
+
+**训练条件**
+- 先做 `baseline --mode target --seeds 2606 --seconds 120 --no-save` 自检（通过），确认双线编制的设施/单位统计没有破坏无头训练环境。
+- 轮次 1：`python -m tools.ai_train.train --mode ab --rounds 1 --gens 6 --popsize 8 --batches 6 --episodes 20 --workers 8 --out tools/ai_train/out/ai_policy_candidate.json`。以原策略为初值；A reward 0.4907 → **1.0058**；B mean_reward 0.3497，q_states=129、local_q_states=9。
+- 轮次 2（打磨）：在候选上再跑 `--gens 8 --popsize 10 --batches 8 --episodes 24`。A 0.8668 → 0.9727，B mean_reward 0.4056、q_states=134；但 eval 总分低于轮次 1，未采用。
+
+**eval 对比（10 场景，held-out seed 2608，workers=8）**
+
+| 策略 | live dmg/min（2606/2608/2607） | live 均值 | live 均值 kills/min | live 均值 duration | 10 场景 reward 合计 |
+|---|---|---|---|---|---|
+| 训练前 | 64.51 / 103.95 / 92.85 | 87.10 | 19.61 | 459.2s | 11.68 |
+| 轮次 1（采用） | 102.55 / 92.84 / 128.39 | 107.93 | 19.32 | 377.3s | **13.36** |
+| 轮次 2（仅留档） | 89.02 / 98.83 / 118.38 | 102.08 | 19.59 | 394.7s | 12.67 |
+
+**采用结果与取舍**
+- 已采用轮次 1 策略写入 `resource/data/ai_policy.json`；训练前策略备份为 `tools/ai_train/out/ai_policy_before_pretrain.json`，轮次 1/2 产物分别为 `ai_policy_candidate.json` / `ai_policy_polish.json`。
+- 采用后 live 压力（dmg/min）高于训练前，击杀率接近，存活时间更短；轮次 2 的 q 表更丰富但综合 reward 与 live 压力都低于轮次 1，因此只留档不启用。
+- 未改任何数值难度旋钮，也未动 `calibrate.py` 的既有标定结果；双线系数是行为层的新输入，训练只调整 A 参数与 Q 表。
+- `python -m tools.ai_train.calibrate --policy resource/data/ai_policy.json --workers 8`：最终复跑 dev=**0.748**（≤0.85，早停），pressure=0.961，dmg/min=108.5、kills/min=19.6、hp_end=0.066、duration=369s；`enemy_dmg/spawn_rate/director/spawn/enemy_hp/growth` 六个旋钮全部保持 **1.0**，未执行 `--apply`。
+- 验收：`python -m py_compile "Project 2606 ver.0.1.py"`、`tools/ai_policy_test.py`、`tools/timed_systems_test.py`、`tools/smoke_test.py --seconds 45 --no-draw` 与带绘制 smoke 均通过。
+- 下一轮建议：若继续提升，把 900s live 纳入 A 奖励并做跨轮筛选；当前 900s live 在旧基线与新策略下都会阵亡，短局 reward 对长局压力的指示有限。
+

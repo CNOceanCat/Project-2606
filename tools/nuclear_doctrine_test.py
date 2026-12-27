@@ -19,6 +19,7 @@ def main():
     pygame = mod.pygame
     g = mod.Game()
     g.state = "playing"
+    g._run_live = True       # 该测试手工搭建世界，需模拟“已开局”的真实存档语义
     g.dev.god_mode = True
     V = mod.Vector2
     g.enemies = []

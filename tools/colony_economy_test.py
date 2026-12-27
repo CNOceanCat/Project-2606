@@ -96,49 +96,60 @@ def test_goods_and_icons(mod):
 
 
 def test_production_chain(mod, g):
-    # 采矿：矿石 / 稀有矿石 / 有机物 / 挥发物
+    # 采矿：矿石 / 稀有矿石 / 有机物 / 挥发物（正常设施产出以千计）
     c = add_colony(g, mod, pos=(3000, 0))
     run_facility(g, mod, c, "mining")
     for rid in ("ore", "rare", "organics", "volatiles"):
-        assert c.stock[rid] > 0.0, (rid, c.stock)
+        assert c.stock[rid] >= 1000.0, (rid, c.stock)
 
     # 农业：食物 / 有机物
     run_facility(g, mod, c, "farming")
-    assert c.stock["food"] > 0.0 and c.stock["organics"] > 0.0, c.stock
+    assert c.stock["food"] >= 1000.0 and c.stock["organics"] > 0.0, c.stock
 
-    # 燃料生产：挥发物 + 有机物 → 燃料
+    # 燃料生产：挥发物 + 有机物 → 燃料（满产 500 批）
     run_facility(g, mod, c, "fuel_production",
-                 {"volatiles": 10.0, "organics": 10.0})
+                 {"volatiles": 1000.0, "organics": 1000.0})
     assert c.stock["fuel"] > 0.0
-    assert c.stock["volatiles"] < 10.0 and c.stock["organics"] < 10.0
+    assert c.stock["volatiles"] < 1000.0 and c.stock["organics"] < 1000.0
+    assert c.production["fuel_production"]["ratio"] >= 0.99
+    assert abs(c.stock["fuel"] - 1500.0) < 1e-6, c.stock["fuel"]
 
     # 冶炼厂：矿石 → 金属；稀有矿石 → 稀有金属；两者满足其一即可
-    run_facility(g, mod, c, "refining", {"ore": 20.0, "rare": 0.0})
+    run_facility(g, mod, c, "refining", {"ore": 2400.0, "rare": 0.0})
     assert c.stock["metal"] > 0.0 and c.stock["raremetals"] == 0.0, c.stock
     assert c.production["refining"]["ratio"] >= 0.99
+    assert abs(c.stock["metal"] - 1800.0) < 1e-6, c.stock["metal"]
 
-    run_facility(g, mod, c, "refining", {"ore": 0.0, "rare": 20.0})
+    run_facility(g, mod, c, "refining", {"ore": 0.0, "rare": 1050.0})
     assert c.stock["metal"] == 0.0 and c.stock["raremetals"] > 0.0, c.stock
     assert c.production["refining"]["ratio"] >= 0.99
 
-    run_facility(g, mod, c, "refining", {"ore": 20.0, "rare": 20.0})
+    run_facility(g, mod, c, "refining", {"ore": 2400.0, "rare": 1050.0})
     assert c.stock["metal"] > 0.0 and c.stock["raremetals"] > 0.0, c.stock
+    assert c.production["refining"]["ratio"] >= 0.99
+
+    # 加工产出随实际投入折算：只给一半矿石时，批次数与金属产出减半。
+    run_facility(g, mod, c, "refining", {"ore": 1200.0, "rare": 0.0})
+    assert abs(c.production["refining"]["ratio"] - 0.5) < 1e-6, c.production
+    assert abs(c.stock["metal"] - 900.0) < 1e-6, c.stock["metal"]
 
     run_facility(g, mod, c, "refining", {"ore": 0.0, "rare": 0.0})
     assert c.production["refining"]["ratio"] == 0.0, c.production
 
-    # 轻工业：金属 + 有机物 → 日用品 / 奢侈品
-    run_facility(g, mod, c, "light_industry", {"metal": 20.0, "organics": 20.0})
+    # 轻工业：金属 + 有机物 → 日用品 / 奢侈品（满产 600 批）
+    run_facility(g, mod, c, "light_industry", {"metal": 1200.0, "organics": 1200.0})
     assert c.stock["goods"] > 0.0 and c.stock["luxurygoods"] > 0.0, c.stock
-    assert c.stock["metal"] < 20.0 and c.stock["organics"] < 20.0
+    assert c.stock["metal"] < 1200.0 and c.stock["organics"] < 1200.0
+    assert c.production["light_industry"]["ratio"] >= 0.99
 
     # 重工业：金属 / 稀有金属 / 有机物 / 挥发物 → 补给 / 重型机械 / 重武器 / 药物
     run_facility(g, mod, c, "heavy_industry",
-                 {"metal": 30.0, "raremetals": 30.0,
-                  "organics": 30.0, "volatiles": 30.0})
+                 {"metal": 1800.0, "raremetals": 600.0,
+                  "organics": 1200.0, "volatiles": 1200.0})
     for rid in ("supplies", "heavymachinery", "heavyweapons", "drugs"):
         assert c.stock[rid] > 0.0, (rid, c.stock)
-    print("[chain] ok  采矿/农业/燃料/冶炼/轻工业/重工业配方全部生效")
+    assert c.production["heavy_industry"]["ratio"] >= 0.99
+    print("[chain] ok  采矿/农业/燃料/冶炼/轻工业/重工业配方全部生效，加工按实际投入折算")
 
 
 def test_condition_yields(mod, g):
@@ -165,33 +176,34 @@ def test_upkeep_and_fuel(mod, g):
     assert c.production["patrol"]["ratio"] == 0.0, c.production
     assert c.production["station"]["ratio"] == 0.0, c.production
 
-    c.stock["supplies"] = 10.0
-    c.stock["heavymachinery"] = 10.0
+    c.stock["supplies"] = 2000.0
+    c.stock["heavymachinery"] = 2000.0
     g.colony_production_tick(c)
     assert c.production["patrol"]["ratio"] >= 0.99, c.production
     assert c.production["station"]["ratio"] >= 0.99, c.production
-    assert abs(c.stock["supplies"] - 8.0) < 1e-6, c.stock
-    assert abs(c.stock["heavymachinery"] - 8.0) < 1e-6, c.stock
+    assert abs(c.stock["supplies"] - 800.0) < 1e-6, c.stock
+    assert abs(c.stock["heavymachinery"] - 800.0) < 1e-6, c.stock
 
     # 巡逻舰队按在编舰船消耗燃料；缺油时战备下降。
     a = mod.Ally(c.pos + mod.Vector2(80, 0), "frigate")
     a.home_colony = c
     a.home_colony_uid = c.uid
     g.allies.append(a)
-    c.stock["supplies"] = 10.0
-    c.stock["heavymachinery"] = 10.0
+    c.stock["supplies"] = 2000.0
+    c.stock["heavymachinery"] = 2000.0
     c.stock["fuel"] = 0.0
     g.colony_production_tick(c)
     assert c.patrol_fuel_need > 0.0 and c.patrol_fuel_ratio == 0.0, (
         c.patrol_fuel_need, c.patrol_fuel_ratio)
     assert g.colony_combat_readiness(c, "patrol") == 0.0
     assert c.production["patrol"]["ratio"] >= 0.99
-    c.stock["supplies"] = 10.0
-    c.stock["heavymachinery"] = 10.0
-    c.stock["fuel"] = 10.0
+    c.stock["supplies"] = 2000.0
+    c.stock["heavymachinery"] = 2000.0
+    c.stock["fuel"] = 1000.0
     g.colony_production_tick(c)
     assert c.patrol_fuel_ratio >= 0.99, c.patrol_fuel_ratio
-    assert abs(c.stock["fuel"] - (10.0 - c.patrol_fuel_need)) < 1e-6, c.stock["fuel"]
+    assert c.patrol_fuel_need == 100.0, c.patrol_fuel_need
+    assert abs(c.stock["fuel"] - (1000.0 - c.patrol_fuel_need)) < 1e-6, c.stock["fuel"]
     print("[upkeep] ok  巡逻队总部/空间站要吃补给与重型机械，巡逻舰队另耗燃料")
 
 
@@ -200,17 +212,17 @@ def test_population_demands_and_living(mod):
     c = add_colony(g, _mod, "人口", pos=(0, 0))
     c.pop = 500.0
     zero_stock(c, _mod)
-    c.stock["food"] = 20.0
-    c.stock["goods"] = 20.0
-    c.stock["luxurygoods"] = 20.0
-    c.stock["drugs"] = 20.0
+    c.stock["food"] = 4000.0
+    c.stock["goods"] = 2000.0
+    c.stock["luxurygoods"] = 1000.0
+    c.stock["drugs"] = 500.0
     g.colony_production_tick(c)
     assert not c.famine and not c.unrest
     assert not c.short_luxury and not c.short_drugs
     assert abs(c.living - 1.0) < 1e-6, c.living
     need = g.colony_pop_demands(c)
-    assert c.stock["food"] < 20.0 and c.stock["goods"] < 20.0
-    assert c.stock["luxurygoods"] < 20.0 and c.stock["drugs"] < 20.0
+    assert c.stock["food"] < 4000.0 and c.stock["goods"] < 2000.0
+    assert c.stock["luxurygoods"] < 1000.0 and c.stock["drugs"] < 500.0
     assert need["food"] > need["goods"] > need["luxurygoods"] > 0.0
 
     zero_stock(c, _mod)
@@ -277,7 +289,7 @@ def test_heavy_machinery_bonus(mod, g):
     run_facility(g, mod, c, "refining", {"ore": 100.0})
     base_metal = c.stock["metal"]
     assert base_metal > 0.0
-    c.stock["heavymachinery"] = 50.0
+    c.stock["heavymachinery"] = 20000.0
     assert abs(g.colony_heavy_machinery_bonus(c) - 0.5) < 1e-9
     run_facility(g, mod, c, "refining", {"ore": 100.0}, preserve=("heavymachinery",))
     boosted_metal = c.stock["metal"]
@@ -289,7 +301,7 @@ def test_heavy_machinery_bonus(mod, g):
                  {"metal": 100.0, "raremetals": 100.0,
                   "organics": 100.0, "volatiles": 100.0})
     base_supplies = c.stock["supplies"]
-    c.stock["heavymachinery"] = 500.0
+    c.stock["heavymachinery"] = 20000.0
     run_facility(g, mod, c, "heavy_industry",
                  {"metal": 100.0, "raremetals": 100.0,
                   "organics": 100.0, "volatiles": 100.0},
@@ -310,7 +322,7 @@ def test_heavy_weapons_bonus(mod):
     _mod, g = new_game()
     c = add_colony(g, _mod, "重武", pos=(0, 0))
     assert abs(g.colony_heavy_weapons_bonus(c)) < 1e-9
-    c.stock["heavyweapons"] = 50.0
+    c.stock["heavyweapons"] = 20000.0
     assert abs(g.colony_heavy_weapons_bonus(c) - 0.5) < 1e-9
 
     # 殖民地本体：地面防御的防空伤害随重武器提升。
@@ -319,7 +331,7 @@ def test_heavy_weapons_bonus(mod):
     c.facilities["population"] = 1
     c.facilities["ground_defense"] = 1
     base_dmg = []
-    for n in (0.0, 50.0):
+    for n in (0.0, 20000.0):
         c.stock["heavyweapons"] = n
         g.enemies.clear()
         g.projectiles.clear()
@@ -344,7 +356,7 @@ def test_heavy_weapons_bonus(mod):
     g.enemies.clear()
     _spawn_enemy(_mod, g, c.pos + _mod.Vector2(200, 0))
     orig_fire = g.station_fire
-    for n in (0.0, 50.0):
+    for n in (0.0, 20000.0):
         c.stock["heavyweapons"] = n
         c.turrets = [{"ang": 0.0, "wid": "lmg", "cd": 0.0}]
         c.main_guns = []
@@ -371,7 +383,7 @@ def test_heavy_weapons_bonus(mod):
     c.patrol_timer = 999.0
     patrol_dmg = []
     patrol_cd = []
-    for n in (0.0, 50.0):
+    for n in (0.0, 20000.0):
         c.stock["heavyweapons"] = n
         g.allies.clear()
         g.enemies.clear()
@@ -425,7 +437,7 @@ def test_colony_self_defense(mod):
     assert shots, "殖民地在无空间站时没有自卫炮火"
     # 重武器库存同样强化本体自卫炮：伤害 +50%。
     self_dmg = []
-    for n in (0.0, 50.0):
+    for n in (0.0, 20000.0):
         c.stock["heavyweapons"] = n
         g.enemies.clear()
         g.projectiles.clear()
@@ -468,7 +480,7 @@ def test_colony_trade(mod):
     assert any(l["to"] == b.uid for l in a.links), "测试殖民地之间没有链路"
     a.pop = 0.0
     b.pop = 1000.0
-    a.stock["food"] = 1000.0
+    a.stock["food"] = 100000.0
     for o in (a, b):
         o.trade_in = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
         o.trade_out = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
@@ -476,13 +488,13 @@ def test_colony_trade(mod):
     # A 有多余食物，B 有口粮需求：B 自动进口，A 只出口余量。
     g.colony_trade_tick(b)
     assert b.stock["food"] > 0.0, b.stock
-    assert a.stock["food"] < 1000.0, a.stock
+    assert a.stock["food"] < 100000.0, a.stock
     assert b.trade_in.get("food", 0.0) > 0.0, b.trade_in
     assert a.trade_out.get("food", 0.0) > 0.0, a.trade_out
 
     # B 有冶炼厂却缺矿石：按生产投入进口，而不是只搬人口口粮。
     b.facilities["refining"] = 1
-    a.stock["ore"] = 1000.0
+    a.stock["ore"] = 100000.0
     for o in (a, b):
         o.trade_in = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
         o.trade_out = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
@@ -492,9 +504,9 @@ def test_colony_trade(mod):
     assert a.trade_out.get("ore", 0.0) > 0.0, a.trade_out
 
     # 商船到港也按目的港缺口装货，不会把已满足的口粮再塞过去。
-    b.stock["food"] = 200.0
+    b.stock["food"] = 7000.0
     b.stock["ore"] = 0.0
-    a.stock["ore"] = 1000.0
+    a.stock["ore"] = 100000.0
     for o in (a, b):
         o.trade_in = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
         o.trade_out = {rid: 0.0 for rid in _mod.COLONY_RES_ORDER}
@@ -509,7 +521,10 @@ def test_save_roundtrip(mod):
     for i, rid in enumerate(mod.COLONY_RES_ORDER):
         c.stock[rid] = float(i + 1)
     c.production = {"refining": {"ratio": 0.5, "missing": ["ore"],
-                                 "variants": [0.5, 0.0]}}
+                                 "variants": [0.5, 0.0],
+                                 "processing": True, "batches": 300.0,
+                                 "max_batches": 1300.0,
+                                 "produced": {"metal": 900.0}}}
     c.living = 0.6
     c.goods_sat = 0.5
     c.short_luxury = True
@@ -520,6 +535,8 @@ def test_save_roundtrip(mod):
     for rid in mod.COLONY_RES_ORDER:
         assert abs(c2.stock[rid] - c.stock[rid]) < 1e-9, (rid, c2.stock[rid], c.stock[rid])
     assert c2.production["refining"]["variants"] == [0.5, 0.0]
+    assert c2.production["refining"]["processing"] is True
+    assert abs(c2.production["refining"]["produced"]["metal"] - 900.0) < 1e-9
     assert abs(c2.living - 0.6) < 1e-6 and c2.short_luxury
     assert abs(c2.patrol_fuel_ratio - 0.75) < 1e-6
     print("[save] ok  14 种库存 / 生产状态 / 生活水平可随殖民地存档往返")

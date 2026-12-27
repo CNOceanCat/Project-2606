@@ -23,7 +23,8 @@ def main():
     g.read_move_input = lambda: mod.Vector2(1, 0)
     g.update(dt)
     p = g.player
-    assert abs(p.velocity.length() - p.speed) < 1e-6, p.velocity
+    # 街机模式的最速还要乘 CR/燃料等外部倍率；p.speed 只是基础巡航速度。
+    assert abs(p.velocity.length() - p.speed * p.external_speed_mult) < 1e-6, p.velocity
     assert abs(p.facing.x - 1) < 1e-6 and abs(p.facing.y) < 1e-6
     x0 = p.pos.x
     g.update(dt)
@@ -35,7 +36,8 @@ def main():
     # 换向 → 立即换向
     g.read_move_input = lambda: mod.Vector2(0, -1)
     g.update(dt)
-    assert abs(p.facing.y + 1) < 1e-6 and abs(p.velocity.y + p.speed) < 1e-6
+    assert abs(p.facing.y + 1) < 1e-6 and \
+        abs(p.velocity.y + p.speed * p.external_speed_mult) < 1e-6
     print("[arcade] ok  即时速度 / 即时转向 / 松手即停")
 
     # ---------- 勘探母舰（惯性）----------
@@ -109,7 +111,8 @@ def main():
     # 读档后真的生效
     g2.read_move_input = lambda: mod.Vector2(-1, 0)
     g2.update(dt)
-    assert abs(g2.player.velocity.length() - g2.player.speed) < 1e-6
+    assert abs(g2.player.velocity.length()
+               - g2.player.speed * g2.player.external_speed_mult) < 1e-6
     print("[settings] ok  选项切换 / 新局继承 / 存读档")
 
 

@@ -35,6 +35,8 @@ def main():
     item = next(it for it in mod.SHOP_CFG["items"] if it["id"] == "radar_sweep")
     assert item["max"] == radar["phased_level"]
     assert mod.TEXTS["shop_items"]["radar_sweep"]["name"] == "雷达转速"
+    # 雷达转速现在属于后勤理论限制的 16 项升级；测试满级效果前先完成基础/高等后勤理论。
+    g.research_done = {"logistics_theory", "logistics_theory_ii"}
     g.player.gold = 10 ** 9
     idx = mod.SHOP_CFG["items"].index(item)
     a0 = p.radar_angle

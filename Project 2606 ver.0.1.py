@@ -29,7 +29,7 @@ def _is_installed(import_name):
 
 
 def _install_from_mirror(package, mirror=TSINGHUA_MIRROR):
-    print(f"[deps] 未检测到依赖 '{package}'，正在从清华镜像安装...")
+    print(f"[deps] 未检测到依赖 '{package}'，正在从人之领英仙座镜像源中拉取...")
     print(f"[deps] 命令: {sys.executable} -m pip install -i {mirror} {package}")
     cmd = [sys.executable, "-m", "pip", "install", "-i", mirror, package]
     env = os.environ.copy()
@@ -94,6 +94,7 @@ import sys
 import json
 import io
 import os
+import re
 import time as time_module
 from collections import deque
 from pygame.math import Vector2
@@ -110,7 +111,8 @@ clock = pygame.time.Clock()
 SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "savegame_v10.json")
 SAVE_VERSION = 10
 # 允许自动/退出存档的游戏状态（colony / network 等界面同样保存当前世界）
-SAVEABLE_STATES = ("playing", "shop", "inventory", "refit", "colony", "network", "nuke")
+SAVEABLE_STATES = ("playing", "shop", "inventory", "refit", "colony", "network", "nuke", "research",
+                   "salvage")
 
 
 # ============================================================
@@ -129,35 +131,35 @@ TEXTS = {
     "menu_save_none": "存档: 无",
     "menu_difficulty": "DIFFICULTY  //  {name}",
     "menu_toast_overwrite": "// 再按一次 START 将覆盖存档",
-    "menu_toast_no_save": "// 暂无存档",
-    "menu_toast_corrupt": "// 存档损坏，无法读取",
+    "menu_toast_no_save": "// TT2暂无存档",
+    "menu_toast_corrupt": "// TT2存档损坏，无法读取",
     "menu_toast_saved_back": "// 已保存并返回菜单",
-    "options_title": "O P T I O N S",
-    "options_pick_difficulty": "选 择 难 度",
+    "options_title": "",
+    "options_pick_difficulty": "封锁群主控AI对敌政策",
     "options_selected": "◀ 当前 ▶",
-    "options_hint": "按 ESC 返回主菜单    ← → 切换难度",
-    "difficulty": {0: "简 单", 1: "普 通", 2: "困 难"},
-    "hud_kills": "击杀: {n}",
+    "options_hint": "按 ESC 返回主菜单    ← → 切换政策",
+    "difficulty": {0: "劝降", 1: "镇压", 2: "歼灭"},
+    "hud_kills": "击毁: {n}",
     "hud_enemies": "敌人: {n}",
-    "hud_difficulty": "难度: {name}",
+    "hud_difficulty": "封锁群主控AI对敌政策: {name}",
     "hud_zoom": "缩放 x{zoom:.2f} (滚轮)",
-    "hud_autosave": "AUTOSAVE  {sec:4.1f}s",
+    "hud_autosave": "TT2 - AUTOSAVE  {sec:4.1f}s",
     "hud_pause_hint": "空格 暂停",
     "hud_shop_hint": "E 生产",
-    "hud_saved": "// 已自动保存",
+    "hud_saved": "// TT2已自动保存",
     "hud_hp": "{hp} / {max_hp}",
     "hud_shield": "护盾 {s} / {ms}",
-    "hud_gold": "金币: {n}",
+    "hud_gold": "资源: {n}",
     "pause_title": "暂 停",
-    "pause_resume": "按 空格 继续游戏",
+    "pause_resume": "按 <空格> 结束时停",
     "pause_back": "ESC 保存并返回菜单",
-    "pause_toast": "// 已暂停，按空格继续",
+    "pause_toast": "// 时停",
     "dead_title": "502 BadGateWay",
-    "dead_save_deleted": "存档已删除",
-    "dead_time": "存活时间   {m:02d}:{s:02d}",
-    "dead_kills": "击杀数   {n}",
+    "dead_save_deleted": "存档已丢失",
+    "dead_time": "项目持续时长   {m:02d}:{s:02d}",
+    "dead_kills": "击毁   {n}",
     "dead_gold": "资源   {n}",
-    "dead_restart": "重新出航  [R]",
+    "dead_restart": "回滚 [R]",
     "dead_back": "返回主菜单  [M]",
     # ---- 结算：事故报告 ----
     "dead_report_title": "事故报告  //  INCIDENT REPORT",
@@ -166,14 +168,14 @@ TEXTS = {
     "dead_signal_lost": "信 号 丢 失",
     "dead_signal_cut": "信号中断",
     "dead_signal_lost_en": "SIGNAL  LOST",
-    "dead_cause_unknown": "舰体结构失效 · 航行记录已销毁",
+    "dead_cause_unknown": "舰体结构失效 TT2存档丢失",
     "dead_kpi": {
-        "time": ("存活时间", "SURVIVAL"),
-        "kills": ("击杀", "KILLS"),
+        "time": ("项目持续时长", "SURVIVAL"),
+        "kills": ("击毁", "KILLS"),
         "gold": ("资源", "RESOURCES"),
         "threat": ("峰值威胁", "THREAT PEAK"),
     },
-    "dead_col_progress": "战果",
+    "dead_col_progress": "已击毁:",
     "dead_col_fleet": "舰队与档案",
     "dead_row_units": "单位",
     "dead_row_flagship": "旗舰",
@@ -191,7 +193,7 @@ TEXTS = {
                     "unknown": "未知"},
     "dead_blackbox": "黑匣子  //  BLACK BOX",
     "dead_blackbox_empty": "无可用记录",
-    "dead_footer": "// 自动存档已删除 · 本局不可续玩",
+    "dead_footer": "// FileNotFoundError:[Errno 2]No such file or directory: 'TT2.Save'",
     "dev_title": "DEV  TOOLS",
     "dev_rows": [
         ("`", "面板显示 / 隐藏"), ("F1", "上帝模式"), ("F2", "秒杀"),
@@ -212,7 +214,7 @@ TEXTS = {
     "dev_toast_boss": "// 生成 Boss",
     "dev_toast_buff": "// 属性强化",
     "dev_toast_time": "// 时间 +60s",
-    "equip_flare_label": "FLARE",
+    "equip_flare_label": "FLARE 热诱弹",
     "equip_flare_key": "[R]",
     "weapon_cannon": "[光炮] 穿透 {pierce}",
     "weapon_float": "[浮游] x{n}",
@@ -226,9 +228,9 @@ TEXTS = {
     "rangefinder_stats": "RNG {rng:4.0f}  DMG {dmg:4.0f}  CD {cd:.2f}",
     "rangefinder_spread": "SPR {spread:.1f}°  REC {recoil:.1f}",
     "rangefinder_out": "OUT OF RANGE",
-    "shop_title": "生产终端",
+    "shop_title": "生产",
     "shop_gold": "资源: {n}",
-    "shop_hint": "左键投产   E/ESC 关闭   ← → 翻页   滚轮滚动",
+    "shop_hint": "左键下单   E/ESC 关闭   ← → 翻页   滚轮滚动",
     "shop_tag_upgrade": "升级",
     "shop_tag_equip": "装备",
     "shop_tag_weapon": "武器",
@@ -267,24 +269,24 @@ TEXTS = {
     "refit_removed": "// 已卸下 {name}",
     "refit_mod_on": "// 已安装 {name}",
     "refit_mod_off": "// 已移除 {name}",
-    "refit_to_shop": "生产终端",
+    "refit_to_shop": "订单生产终端",
     "refit_none": "无",
-    "refit_weapons_none": "（库存为空 · 去生产终端投产武器）",
+    "refit_weapons_none": "（库存为空 · 去订单生产终端投产武器）",
     "refit_mods_none": "（尚未研发 HullMod）",
     "refit_op_line": "OP  {used:.0f} / {max:.0f}",
     "refit_fit": "可装",
     "refit_no_fit": "不可装",
     # ---- 敌方体系 ----
     "unit_names": {
-        "carrier": "航母", "cruiser": "巡洋舰", "destroyer": "驱逐舰",
+        "carrier": "航空母舰", "cruiser": "巡洋舰", "destroyer": "驱逐舰",
         "frigate": "护卫舰", "fighter": "战斗机", "strike": "攻击机",
         "recon": "侦察机", "ew": "电子战机", "artillery": "炮兵",
         "supply_center": "补给中心", "mobile_factory": "移动工厂",
         "command_center": "指挥中心", "awacs": "预警机",
-        "s300": "S300 阵地", "phalanx": "密集阵", "data_node": "数据节点",
+        "s300": "防空导弹阵地", "phalanx": "密集阵", "data_node": "数据节点",
         "spg": "自行火炮", "arsenal": "武库舰", "mobile_launcher": "移动发射车",
         "normal": "突击单位", "elite": "精英单位", "boss": "旗舰",
-        "base": "战争机器",
+        "base": "节点",
     },
     "hud_threat": "威胁等级 {lv}/5  // {name}",
     "hud_perimeter": "防御圈 {dist:.0f} m",
@@ -303,17 +305,8 @@ TEXTS = {
     "toast_awacs_merged": "// 预警机已合并数据节点职能",
     "toast_threat_up": "// 威胁等级：{name}",
     "toast_threat_down": "// 威胁等级下降",
-    "toast_skill": "// 技能：{name}",
     "toast_elite_down": "// 精英单位被击毁",
     "toast_elite": "// 精英单位出现：{name}",
-    "toast_research_gain": "// 本局获得研究点 +{n}",
-    "menu_research": "研究",
-    "research_title": "R E S E A R C H   研 究",
-    "research_hint": "↑↓ 选择   回车/左键 购买   ESC 返回",
-    "research_owned": "已解锁",
-    "research_no_rp": "// 研究点不足",
-    "research_bought": "// 已解锁：{name}",
-    "research_points": "研究点 {n}",
     "hud_awacs_down": "// 敌方数据链中断 {t:.0f}s",
     "hud_emp": "// EMP 影响 {t:.0f}s",
     "toast_nuke_armed": "// {name} 解除保险，准备投送",
@@ -321,25 +314,25 @@ TEXTS = {
     "toast_nuke_warn": "// 警告：核打击来袭 {t:.1f}s",
     "toast_nuke_blast": "// {name} 引爆",
     "toast_emp_hit": "// 电磁脉冲覆盖：电子设备瘫痪",
-    "toast_nuke_none": "// 没有可用的核弹",
+    "toast_nuke_none": "// 没有可用的核资产",
     "toast_colony_alert": "// 警报：殖民地遭受攻击",
     "toast_colony_saved": "// 殖民地威胁解除",
     "toast_colony_lv": "// 殖民地升级为「{name}」",
     "toast_colony_build": "// 已建造 {name}",
-    "toast_colony_no_gold": "// 金币不足",
+    "toast_colony_no_gold": "// 资源不足",
     "toast_colony_limit": "// 设施数量已达上限",
     "toast_colony_max": "// 该设施已满级",
     "nuke_hud": "核弹 [G]  {n}",
     "nuke_ready_hud": "核弹就绪 [G]",
-    "colony_title": "C O L O N Y   殖 民 地",
-    "colony_hint": "左键建造/升级   R 升级开发程度   ESC 关闭",
+    "colony_title": " ",
+    "colony_hint": "左键建造/升级   R 扩张   ESC 关闭",
     "colony_dev": "开发程度 {lv}/5  // {name}",
     "colony_fac": "设施 {cur}/{max}",
     "colony_next": "升级：{cost} G",
     "colony_radius": "半径 {r:.0f} m",
     "colony_hp": "结构 {hp:.0f}/{max:.0f}",
     "options_sa": "态势感知系统",
-    "options_nuke": "核武器模块",
+    "options_nuke": "核武权限",
     "options_tid": "目标识别",
     "options_control": "操控方式",
     "control_ship": "勘探母舰",
@@ -349,8 +342,8 @@ TEXTS = {
     "toast_control": "// 操控方式：{name}",
     "options_on": "开启",
     "options_off": "关闭",
-    "options_hint2": "TAB 装配   C 殖民地   ESC 返回",
-    "pause_refit": "TAB 装配    C 殖民地",
+    "options_hint2": "TAB 装配   C 殖民地   K 科研   ESC 返回",
+    "pause_refit": "TAB 装配    C 殖民地    K 科研",
     "slot_type_names": {"BALLISTIC": "弹道", "ENERGY": "能量", "LPC": "战机",
                         "HYBRID": "混合", "MISSILE": "导弹", "MELEE": "近战"},
     "shop_items": {
@@ -394,6 +387,16 @@ TEXTS = {
         "mount_energy":  {"name": "能量槽位",   "desc": "新增一个大型能量槽"},
         "mount_missile": {"name": "导弹槽位",   "desc": "新增一个大型导弹槽"},
         "mount_hybrid":  {"name": "混合槽位",   "desc": "新增一个大型混合槽"},
+        "decree_railgun":  {"name": "裁决者轨道炮", "desc": "蓝图装备：远程动能重炮"},
+        "torrent_flak":    {"name": "洪流速射炮", "desc": "蓝图装备：近距破片压制"},
+        "corona_lance":    {"name": "日冕长矛", "desc": "蓝图装备：远程能量长矛"},
+        "nova_pulse_cannon": {"name": "新星脉冲炮", "desc": "蓝图装备：持续能量炮"},
+        "siege_hammer":    {"name": "破城重型鱼雷", "desc": "蓝图装备：重型破甲鱼雷"},
+        "swarm_harvester": {"name": "群星集束导弹", "desc": "蓝图装备：四联集束导弹"},
+        "lpc_nightowl":    {"name": "夜枭", "desc": "蓝图舰载机：高速战斗机"},
+        "lpc_calamity":    {"name": "天罚", "desc": "蓝图舰载机：重型轰炸机"},
+        "hm_phase_shield": {"name": "相位护盾阵列", "desc": "蓝图船插：护盾与装甲改造"},
+        "hm_fire_net":     {"name": "联合火控网络", "desc": "蓝图船插：实弹/舰载机火控"},
     },
     "traits": {"再生": "再生", "敏捷": "敏捷", "瞬移": "瞬移", "虚弱": "虚弱", "隐身": "隐身"},
     "hud_speed": "速度 {v:5.1f} m/s",
@@ -403,26 +406,13 @@ TEXTS = {
     "toast_awacs_down": "// 预警机被击落",
     "toast_data_node": "// 数据节点部署",
     "toast_data_node_down": "// 数据节点摧毁",
-    # ---- 档案库：解锁提示 / 已读状态 / 关联 ----
+    # ---- 档案解锁提示（旧卡片式图鉴已由资源管理器取代）----
     "toast_archive_new": "// 新档案：{name}",
-    "db_unread_marked": "// 已标记未读",
-    "db_unlock_at": "解锁于 {t}",
-    "db_related": "TAB 关联：{name}",
-    "db_detail_hint": "ESC 返回    U 标记未读",
-    "db_detail_hint_rel": "ESC 返回    U 标记未读    TAB 关联",
-    # ---- 5.x：登舰 / 集火 / 反辐射 / 随机事件 ----
-    "toast_board": "// 登舰突击：{name}",
-    "toast_board_none": "// 附近没有可登舰目标",
-    "toast_board_cd": "// 登舰冷却 {t:.1f}s",
-    "toast_summon": "// 集火目标：{name}",
-    "toast_summon_clear": "// 已取消集火",
+    # ---- 5.x：反辐射 / 随机事件 ----
     "toast_emcon": "// 反辐射锁定：雷达辐射源暴露",
     "toast_event": "// {name}：{desc}",
     "toast_event_fade": "// 事件已消失：{name}",
     "hud_emcon": "EMCON {v:.0f}%",
-    "hud_focus": "FOCUS {name}",
-    "hud_slow": "TIME DILATION {t:.1f}s",
-    "hud_board": "BOARDING",
     "db_event_related": "TAB 关联：{name}",
 }
 
@@ -682,7 +672,10 @@ BASE_WEAPON = {
 }
 
 PLAYER_CFG = {
-    "radius": 14, "speed": 290.0,            # 原 285 → 稍慢
+    # 玩家机动性下调：290 → 180。敌机速度 220~300、快速地面单位 95，
+    # 旧值让玩家能无成本脱离几乎所有地面/编队行为；新值保留前向机动优势，
+    # 但侧向（0.52×=93.6）已低于快速地面单位，敌方包夹/追击/拦截才有意义。
+    "radius": 14, "speed": 180.0,
     "max_hp": 200.0,                         # 原 220
     "max_shield": 55.0,                      # 原 60
     "shield_regen": 6.0,                     # 原 6.0
@@ -725,6 +718,57 @@ PLAYER_MOVEMENT = {
     "flame_len_mult": 1.0,
     # 相机跟随刚度（越大越紧）
     "camera_follow": 9.0,
+}
+
+# ============================================================
+#  战备值（CR, Combat Readiness）
+#  高战备（70~100%）提供线性增益，低战备（50~0%）带来线性惩罚。
+# ============================================================
+CR_CFG = {
+    "max": 100.0,
+    "start": 100.0,
+    "attack_min": 0.01,              # CR 归零后无法开火
+    "supply_cr": 25.0,               # 每份补给恢复的 CR
+    "start_supplies": 3,             # 初始补给
+    # 峰值时间（秒）；归零后按每秒 0.25% CR 衰减
+    "peak_time": 240.0,
+    "peak_decay": 0.25,
+    # 战斗判定与恢复
+    "combat_range": 1200.0,
+    "combat_grace": 1.5,
+    "out_recover": 1.2,              # 脱离战斗后的 CR 恢复速度（%/秒）
+    "tactical_recover": 0.5,         # 科技“战术补给”：少量敌人接战时恢复（%/秒）
+    "tactical_max_enemies": 2,
+    # 低战备故障
+    "fault_interval": 1.25,
+    "fault_chance": 0.50,            # 40% 以下触发概率系数（线性随缺口增大）
+    "fault_time": 5.0,
+    "shield_fault_time": 6.0,
+    "engine_temp_speed": 0.35,
+    "perm_interval": 2.0,
+    "perm_chance": 0.08,
+    "perm_engine_speed": 0.20,
+    "hull_damage_min": 3.0,
+    "hull_damage_max": 7.0,
+    # 导弹弹药
+    "missile_max": 24.0,
+    "missile_loss_min": 0.15,
+    "missile_loss_max": 0.40,
+    "missile_wipe_chance": 0.35,
+    "missile_restock": 1.5,          # 脱离战斗后每秒恢复的导弹弹药
+    # 燃料
+    "fuel_max": 60.0,
+    "fuel_start": 60.0,
+    "fuel_burn": 0.12,               # 推进时每秒消耗
+    "fuel_empty_speed": 0.55,
+    # 击毁敌人后的少量掉落
+    "supply_drop_chance": 0.25,
+    "fuel_drop_chance": 0.20,
+    "fuel_drop_amount": 2.0,
+    # 舰载机损失对整备速度的惩罚
+    "wing_loss_penalty": 0.18,
+    "wing_penalty_decay": 0.03,
+    "wing_min_rate": 0.20,
 }
 
 WEAPON_CFG = {
@@ -838,7 +882,7 @@ WEAPON_CFG = {
 }
 
 # ============================================================
-#  装配系统配置（参考《远行星号》Refit / OP / HullMod）
+#  装配系统配置
 # ============================================================
 SLOT_TYPES = ["BALLISTIC", "ENERGY", "HYBRID", "MISSILE", "LPC"]
 SLOT_SIZE_NAMES = {0: "小", 1: "中", 2: "大"}
@@ -947,6 +991,13 @@ LPC_CFG = {
     "lpc_greek_spear": {"name": "希腊矛", "role": "support", "op": 6, "price": 55,
                         "hp": 46.0, "speed": 290.0, "damage": 6.0, "cd": 0.35,
                         "range": 420.0, "ammo": 999, "wing": 2, "color": (140, 240, 225)},
+    # 蓝图解锁：夜枭战斗机 / 天罚轰炸机
+    "lpc_nightowl": {"name": "夜枭", "role": "fighter", "op": 9, "price": 380,
+                     "hp": 96.0, "speed": 305.0, "damage": 13.0, "cd": 0.26,
+                     "range": 450.0, "ammo": 90, "wing": 2, "color": (160, 200, 255)},
+    "lpc_calamity": {"name": "天罚", "role": "bomber", "op": 15, "price": 520,
+                     "hp": 110.0, "speed": 200.0, "damage": 72.0, "cd": 1.7,
+                     "range": 610.0, "ammo": 8, "wing": 2, "color": (255, 130, 85)},
 }
 
 LPC_SPEC = {k: {"type": "LPC", "size": 1, "op": v["op"], "price": v["price"]}
@@ -1273,6 +1324,72 @@ WEAPON_SPEC.update({
     "hydra":      {"type": "MISSILE", "size": 1, "op": 9,  "price": 85},
 })
 
+# ---- 5.x 蓝图解锁装备：每张装备蓝图对应两件新装备 ----
+WEAPON_CFG.update({
+    "decree_railgun": {
+        "name": "裁决者轨道炮", "tags": "盾破·爆发·狙击·耗能",
+        "damage": 240.0, "cd": 3.2, "range": 1100.0, "dtype": "kinetic",
+        "flux": 42.0, "proj_speed": 1500.0, "pierce": 3, "radius": 5, "spread": 0.8,
+        "shield_break": True, "armor_break": 2.0,
+        "splash": 0.0, "burst": 1,
+        "bullet_shape": "line", "bullet_color": (190, 230, 255),
+        "bullet_size": (40, 5), "recoil": 1.0, "kick": 0.6, "ricochet": 0.0,
+    },
+    "torrent_flak": {
+        "name": "洪流速射炮", "tags": "对轻·持续·贴脸·高效",
+        "damage": 26.0, "cd": 0.55, "range": 650.0, "dtype": "frag",
+        "flux": 11.0, "proj_speed": 850.0, "pierce": 0, "radius": 5, "spread": 2.0,
+        "shield_break": False, "armor_break": 0.7,
+        "splash": 28.0, "burst": 1,
+        "bullet_shape": "rect", "bullet_color": (255, 160, 70),
+        "bullet_size": (14, 8), "recoil": 1.4, "kick": 1.0, "ricochet": 0.10,
+    },
+    "corona_lance": {
+        "name": "日冕长矛", "tags": "均衡·爆发·狙击·耗能",
+        "damage": 280.0, "cd": 3.8, "range": 1100.0, "dtype": "energy",
+        "flux": 52.0, "proj_speed": 1200.0, "pierce": 2, "radius": 4, "spread": 0.5,
+        "shield_break": True, "armor_break": 1.0,
+        "splash": 0.0, "burst": 1,
+        "bullet_shape": "line", "bullet_color": (255, 200, 120),
+        "bullet_size": (36, 6), "recoil": 1.0, "kick": 0.6, "ricochet": 0.0,
+    },
+    "nova_pulse_cannon": {
+        "name": "新星脉冲炮", "tags": "均衡·持续·常规·耗能",
+        "damage": 52.0, "cd": 0.38, "range": 680.0, "dtype": "energy",
+        "flux": 8.5, "proj_speed": 1000.0, "pierce": 2, "radius": 4, "spread": 1.2,
+        "shield_break": True, "armor_break": 1.0,
+        "splash": 0.0, "burst": 1,
+        "bullet_shape": "line", "bullet_color": (150, 220, 255),
+        "bullet_size": (22, 5), "recoil": 1.0, "kick": 0.6, "ricochet": 0.0,
+    },
+    "siege_hammer": {
+        "name": "破城重型鱼雷", "tags": "甲穿·爆发·常规·耗能",
+        "damage": 420.0, "cd": 5.0, "range": 650.0, "dtype": "HE",
+        "flux": 0.0, "proj_speed": 360.0, "pierce": 2, "radius": 6, "spread": 0.6,
+        "shield_break": False, "armor_break": 4.5,
+        "splash": 70.0, "burst": 1,
+        "bullet_shape": "circle", "bullet_color": (255, 130, 80),
+        "bullet_size": (14, 14), "recoil": 1.0, "kick": 0.6, "ricochet": 0.0,
+    },
+    "swarm_harvester": {
+        "name": "群星集束导弹", "tags": "甲穿·爆发·常规·耗能",
+        "damage": 38.0, "cd": 3.8, "range": 850.0, "dtype": "HE",
+        "flux": 0.0, "proj_speed": 520.0, "pierce": 1, "radius": 4, "spread": 16.0,
+        "shield_break": True, "armor_break": 1.2,
+        "splash": 14.0, "burst": 4,
+        "bullet_shape": "circle", "bullet_color": (255, 200, 120),
+        "bullet_size": (8, 8), "recoil": 1.0, "kick": 0.6, "ricochet": 0.0,
+    },
+})
+WEAPON_SPEC.update({
+    "decree_railgun":   {"type": "BALLISTIC", "size": 2, "op": 26, "price": 420},
+    "torrent_flak":     {"type": "BALLISTIC", "size": 2, "op": 16, "price": 380},
+    "corona_lance":     {"type": "ENERGY",    "size": 2, "op": 26, "price": 520},
+    "nova_pulse_cannon": {"type": "ENERGY",   "size": 2, "op": 20, "price": 460},
+    "siege_hammer":     {"type": "MISSILE",   "size": 2, "op": 16, "price": 520},
+    "swarm_harvester":  {"type": "MISSILE",   "size": 2, "op": 15, "price": 480},
+})
+
 # ============================================================
 #  弹药外观 / 光束 / 导弹
 #  普通子弹保留原有几何形状（line/streak/circle/rect/diamond），
@@ -1349,6 +1466,13 @@ BULLET_VISUALS = {
     "salamander": ("missile", (255, 140, 90),  (8, 8)),
     "swarmer":    ("missile", (255, 220, 140), (6, 6)),
     "hydra":      ("missile", (255, 170, 130), (8, 8)),
+    # ---- 科研蓝图解锁装备 ----
+    "decree_railgun":    ("rail_slug",    (190, 230, 255), (40, 5)),
+    "torrent_flak":      ("flak_cluster", (255, 160, 70),  (14, 8)),
+    "corona_lance":      ("lance_bolt",   (255, 200, 120), (36, 6)),
+    "nova_pulse_cannon": ("pulse_bolt",   (150, 220, 255), (22, 5)),
+    "siege_hammer":      ("missile",      (255, 130, 80),  (14, 14)),
+    "swarm_harvester":   ("missile",      (255, 200, 120), (8, 8)),
 }
 
 for _wk, (_wstyle, _wcolor, _wsize) in BULLET_VISUALS.items():
@@ -1370,6 +1494,19 @@ MISSILE_FLIGHT = {
     "terminal_speed_mult": 1.18,
 }
 MISSILE_SOUNDS["salamander"] = ["sabot_srm_fire_01.ogg"]
+# 科研蓝图装备沿用现有音效文件，避免新增依赖
+BALLISTIC_SOUNDS.update({
+    "decree_railgun": ["rail_gun_fire_01.ogg"],
+    "torrent_flak": ["flak_fire_01.ogg"],
+})
+ENERGY_SOUNDS.update({
+    "corona_lance": ["tachyon_lance_fire_01.ogg"],
+    "nova_pulse_cannon": ["autopulse_laser_fire_01.ogg"],
+})
+MISSILE_SOUNDS.update({
+    "siege_hammer": ["reaper_fire_01.ogg"],
+    "swarm_harvester": ["hurricane_mirv_fire_01.ogg"],
+})
 
 MOUNT_CFG = {
     "start_op": 54,                  # 难度下调：原 46 → 开局可多装一点
@@ -1423,12 +1560,17 @@ WEAPON_ART = {
     "salamander": "pilum_lrm_launcher",        # 追踪导弹发射架
     "swarmer": "swarmer_srm_launcher",         # 蜂群发射巢
     "hydra": "hydra",                          # 分导弹体（贴图为 hydra_*_lrg）
+    # 科研蓝图解锁装备：复用同类型武器图标
+    "decree_railgun": "gauss_cannon",
+    "torrent_flak": "devastator",
+    "corona_lance": "tachyon_lance",
+    "nova_pulse_cannon": "autopulse_laser",
+    "siege_hammer": "typhoon_reaper_launcher",
+    "swarm_harvester": "hurricane_mirv_launcher",
 }
 
 # ============================================================
 #  武器档案描述
-#  文本取自《远行星号》0.97a 中文汉化（starsector-core/data/strings/descriptions.csv）
-#  的武器原文，按本作武器 id 整理在 resource/data/weapon_desc.json，每项是段落列表。
 #  文件缺失时静默降级：数据库只显示数值与标签，不报错。
 # ============================================================
 _WEAPON_DESC = {}
@@ -1449,8 +1591,6 @@ def weapon_desc(kind):
 
 # ============================================================
 #  档案补充语料（世界观侧）
-#  与 weapon_desc.json 同构：resource/data/lore_desc.json 按档案 eid
-#  （UNIT-carrier / HM-hm_bulkhead / LPC-lpc_interceptor …）存段落列表，
 #  详情页把它们接在数值行之后。文件缺失时静默降级为只有数值行。
 # ============================================================
 _LORE_DESC = {}
@@ -1583,6 +1723,27 @@ HULLMOD_CFG = {
         "name": "装甲武器架", "op": 9, "price": 210, "icon": "armored_weapon_emplacements.png",
         "desc": "实弹伤害 +10%；装甲 +8。",
         "effects": [("ballistic_damage_mult", "mul", 1.10), ("armor", "add", 8.0)],
+    },
+    # 科研蓝图解锁船插
+    "hm_phase_shield": {
+        "name": "相位护盾阵列", "op": 11, "price": 380, "icon": "hardened_shields.png",
+        "desc": "护盾上限 +55，护盾回充 +2.5/秒；装甲 -6。",
+        "effects": [("max_shield", "add", 55.0), ("shield_regen", "add", 2.5),
+                    ("armor", "add", -6.0)],
+    },
+    "hm_fire_net": {
+        "name": "联合火控网络", "op": 12, "price": 420, "icon": "distributed_fire_control.png",
+        "desc": "实弹伤害 +10%，实弹攻击间隔 -7%，舰载机伤害 +10%。",
+        "effects": [("ballistic_damage_mult", "mul", 1.10),
+                    ("ballistic_cd_mult", "mul", 0.93),
+                    ("lpc_damage_mult", "mul", 1.10)],
+    },
+    # 战备值相关：延长峰值时间，并放缓峰值结束后的 CR 衰减
+    "hm_hardened_subsystems": {
+        "name": "硬化子系统", "op": 10, "price": 220, "icon": "hardened_shields.png",
+        "desc": "峰值时间 +50%；峰值过后的战备值下降速度 -25%。",
+        "effects": [("cr_peak_mult", "mul", 1.50),
+                    ("cr_decay_mult", "mul", 0.75)],
     },
 }
 
@@ -1939,31 +2100,7 @@ AWACS_ESCORT = {
     "takeoff": 0.8,        # 护航机起飞阶段时长
 }
 
-SKILL_CFG = {
-    "dash": {"name": "紧急冲刺", "key": "Q", "cd": 8.0, "dist": 230.0,
-             "invuln": 0.35, "color": (125, 161, 222)},   # 难度下调：原 0.25
-    "burst": {"name": "护盾爆发", "key": "F", "cd": 20.0, "invuln": 2.2,
-              "radius": 280.0, "damage": 40.0, "push": 360.0,
-              "color": (171, 194, 236)},                   # 难度下调：原 1.2
-    "emp": {"name": "EMP 脉冲", "key": "X", "cd": 15.0, "radius": 380.0,
-            "stun": 1.8, "color": (130, 210, 255)},        # 难度下调：原 1.2
-    "slow": {"name": "时间减速", "key": "V", "cd": 25.0, "radius": 620.0,
-             "factor": 0.50, "duration": 3.0, "color": (150, 235, 220)},  # 下调
-    "summon": {"name": "召唤支援", "key": "N", "cd": 30.0, "count": 2,
-               "ttl": 15.0, "kind": "lpc_gladius", "color": (125, 161, 222),
-               "focus_range": 1800.0,      # Z 集火的最大标记距离
-               "orb_range": 900.0,          # 浮游单元的开火距离
-               "orb_cd": 0.45,              # 浮游单元齐射间隔
-               "orb_speed": 720.0,
-               "orb_every": 2,              # 每 N 个浮游单元开一次火
-               "spawn_radius": 40.0},       # 支援机出生散布
-    "board": {"name": "登舰突击", "key": "B", "cd": 12.0, "range": 150.0,
-              "windup": 0.55, "damage": 120.0, "hp_ratio": 0.12,
-              "armor_break": 2.0, "heal": 10.0,
-              "invuln": 0.8, "color": (232, 196, 120)},
-}
-
-# 反辐射：持续开火 / 雷达锁定会积累辐射信号（独立于主动技能表）
+# 反辐射：持续开火 / 雷达锁定会积累辐射信号
 EMISSION_CFG = {
     "threshold": 0.80,          # 达到此值触发反辐射打击
     "gain_hot": 0.45,           # 暴露状态下每秒积累
@@ -2012,17 +2149,219 @@ FLUX_CFG = {
     "warn_ratio": 0.75,
 }
 
+# 单局内科研：殖民地实验室每 30 秒消耗补给产出数据（MB），玩家用数据在交错科技树中
+# 解锁节点。数据与队列全殖民地共享，并随存档保存。
+# 页签顺序：理论 → 应用 → 装备
+RESEARCH_TAB_ORDER = [
+    ("theory", "理论"),
+    ("applied", "应用"),
+    ("equipment", "装备"),
+]
+
 RESEARCH_CFG = {
-    "file": "research.json",
-    "items": [
-        {"id": "hp50",     "name": "强化船体", "desc": "开局最大生命 +50", "cost": 10},
-        {"id": "gold100",  "name": "启动资金", "desc": "开局金币 +100",   "cost": 8},
-        {"id": "op10",     "name": "装配余量", "desc": "开局最大 OP +10",  "cost": 12},
-        {"id": "shield20", "name": "护盾电容", "desc": "开局最大护盾 +20", "cost": 10},
+    "interval": 30.0,
+    "lab_supply": (0.0, 800.0, 1600.0, 2800.0),  # 实验室 Lv1~Lv3 每周期补给需求
+    "lab_data": (0.0, 8.0, 18.0, 32.0),       # 实验室 Lv1~Lv3 每周期基础数据产出
+    "nodes": [
+        # ---------------- 应用：原有 8 项 ----------------
+        {"id": "standard", "name": "标准化科研", "tab": "applied", "tag": "基础",
+         "desc": "建立可复用的科研流程，为后续项目提供标准接口。",
+         "effect": "解锁后续科研项目。", "cost": 30, "time": 20, "prereqs": [],
+         "x": 0.06, "y": 0.48, "glyph": "标"},
+        {"id": "rail_prefab", "name": "轨道预制", "tab": "applied", "tag": "工程",
+         "desc": "在轨道工厂预制的标准构件，缩短殖民地现场的施工周期。",
+         "effect": "设施与殖民地开发施工时间 -10%。", "cost": 45, "time": 35,
+         "prereqs": ["standard"], "x": 0.27, "y": 0.08, "glyph": "轨"},
+        {"id": "colonial_academy", "name": "殖民地学院", "tab": "applied", "tag": "社会",
+         "desc": "各殖民地共享的科研网络，让实验室的观测与推演彼此复用。",
+         "effect": "实验室数据产出 +25%。", "cost": 50, "time": 35,
+         "prereqs": ["standard"], "x": 0.27, "y": 0.36, "glyph": "院"},
+        {"id": "efficient_production", "name": "高效生产", "tab": "applied", "tag": "工业",
+         "desc": "优化排班、物流与设备维护，让殖民地的工业设施持续运转。",
+         "effect": "殖民地工业产出 +15%。", "cost": 75, "time": 55,
+         "prereqs": ["rail_prefab"], "x": 0.48, "y": 0.08, "glyph": "产"},
+        {"id": "pop_management", "name": "人口管理", "tab": "applied", "tag": "社会",
+         "desc": "完善户籍、住房与公共服务配置，稳定殖民地人口增长。",
+         "effect": "殖民地人口增长率 +10%。", "cost": 70, "time": 50,
+         "prereqs": ["colonial_academy"], "x": 0.48, "y": 0.46, "glyph": "人"},
+        {"id": "livelihood", "name": "民生保障", "tab": "applied", "tag": "社会",
+         "desc": "以标准化供给和配给制度，降低居民对日用消费品的依赖。",
+         "effect": "日用品、奢侈品与药物需求 -15%。", "cost": 90, "time": 65,
+         "prereqs": ["pop_management"], "x": 0.69, "y": 0.62, "glyph": "民"},
+        {"id": "modular_shipyard", "name": "模块化船坞", "tab": "applied", "tag": "军事",
+         "desc": "把母舰改装拆分为可替换模块，释放更多装配余量。",
+         "effect": "最大装配点 OP +2。", "cost": 100, "time": 70,
+         "prereqs": ["rail_prefab", "efficient_production"], "x": 0.69, "y": 0.25,
+         "glyph": "坞"},
+        {"id": "orbital_industry", "name": "轨道工业", "tab": "applied", "tag": "尖端",
+         "desc": "把高能耗、高精度的工序搬到轨道上，降低殖民地建设的成本。",
+         "effect": "设施与殖民地开发造价 -15%。", "cost": 130, "time": 90,
+         "prereqs": ["efficient_production", "livelihood"], "x": 0.90, "y": 0.35,
+         "glyph": "环"},
+        # ---------------- 应用：新增 8 项增益 ----------------
+        {"id": "fire_control", "name": "火控校准", "tab": "applied", "tag": "战斗",
+         "desc": "用射控算法修正弹道与提前量，提高主炮命中与毁伤。",
+         "effect": "主炮伤害 +5%。", "cost": 70, "time": 50,
+         "prereqs": ["standard"], "x": 0.27, "y": 0.66, "glyph": "瞄"},
+        {"id": "tactical_supply", "name": "战术补给", "tab": "applied", "tag": "战斗",
+         "desc": "在交战中建立应急补给线路；接战目标不多时仍能缓慢恢复战备值。",
+         "effect": "与不超过 2 个敌人交战时，战备值每秒恢复 0.5%。", "cost": 90, "time": 60,
+         "prereqs": ["fire_control"], "x": 0.69, "y": 0.78, "glyph": "补"},
+        {"id": "rapid_reload", "name": "快速装填", "tab": "applied", "tag": "战斗",
+         "desc": "优化装填流程与炮闩结构，缩短主炮射击间隔。",
+         "effect": "主炮射速 +5%。", "cost": 85, "time": 60,
+         "prereqs": ["fire_control"], "x": 0.48, "y": 0.64, "glyph": "装"},
+        {"id": "fighter_control", "name": "战机管制", "tab": "applied", "tag": "战斗",
+         "desc": "改进舰载机指挥链路与武器挂载，提高舰载机伤害。",
+         "effect": "舰载机伤害 +8%。", "cost": 90, "time": 65,
+         "prereqs": ["fire_control"], "x": 0.48, "y": 0.78, "glyph": "翼"},
+        {"id": "shield_flow", "name": "护盾回充优化", "tab": "applied", "tag": "生存",
+         "desc": "优化护盾发生器能量分配，提高护盾回充速率。",
+         "effect": "护盾回充 +10%。", "cost": 80, "time": 60,
+         "prereqs": ["standard"], "x": 0.27, "y": 0.90, "glyph": "盾"},
+        {"id": "armor_craft", "name": "装甲工艺", "tab": "applied", "tag": "生存",
+         "desc": "改进装甲板材与结构，提高舰体装甲。",
+         "effect": "装甲 +6。", "cost": 90, "time": 65,
+         "prereqs": ["shield_flow"], "x": 0.48, "y": 0.90, "glyph": "甲"},
+        {"id": "research_collab", "name": "科研协作", "tab": "applied", "tag": "殖民地",
+         "desc": "殖民地实验室共享观测数据，提高科研数据产出。",
+         "effect": "科研数据产出 +15%。", "cost": 100, "time": 75,
+         "prereqs": ["colonial_academy"], "x": 0.48, "y": 0.30, "glyph": "研"},
+        {"id": "colony_admin", "name": "殖民管理", "tab": "applied", "tag": "殖民地",
+         "desc": "完善殖民地行政体系，提高人口增长率。",
+         "effect": "殖民地人口增长率 +10%。", "cost": 90, "time": 70,
+         "prereqs": ["pop_management"], "x": 0.69, "y": 0.46, "glyph": "殖"},
+        {"id": "industrial_auto", "name": "工业自动化", "tab": "applied", "tag": "工业",
+         "desc": "推进殖民地工业自动化，提高工业产出。",
+         "effect": "殖民地工业产出 +10%。", "cost": 110, "time": 80,
+         "prereqs": ["efficient_production"], "x": 0.69, "y": 0.08, "glyph": "自"},
+        # ---------------- 理论：8 项，只限制 16 项可重复强化 ----------------
+        {"id": "survival_theory", "name": "生存理论", "tab": "theory", "tag": "理论",
+         "desc": "系统研究舰体结构、护盾与装甲的协同设计，建立生存理论体系。",
+         "effect": "结构强化、护盾扩容上限 7；护盾回充上限 4；装甲强化上限 6。",
+         "cost": 55, "time": 40, "prereqs": ["standard"],
+         "x": 0.12, "y": 0.28, "glyph": "盾",
+         "caps": {"hp_up": 7, "shield_up": 7, "shield_regen": 4, "armor_up": 6}},
+        {"id": "survival_theory_ii", "name": "高等生存理论", "tab": "theory", "tag": "理论",
+         "desc": "在生存理论基础上推演极端工况，进一步释放舰体与护盾的强化潜力。",
+         "effect": "结构强化、护盾扩容上限 10；护盾回充上限 6；装甲强化上限 8。",
+         "cost": 120, "time": 85, "prereqs": ["survival_theory"],
+         "x": 0.34, "y": 0.28, "glyph": "盾",
+         "caps": {"hp_up": 10, "shield_up": 10, "shield_regen": 6, "armor_up": 8}},
+        {"id": "firepower_theory", "name": "火力理论", "tab": "theory", "tag": "理论",
+         "desc": "研究弹道武器的装填、射控与弹道学，为火力强化提供理论边界。",
+         "effect": "弹道伤害、弹道射速上限 6；弹道射程上限 4。",
+         "cost": 55, "time": 40, "prereqs": ["standard"],
+         "x": 0.58, "y": 0.28, "glyph": "火",
+         "caps": {"ballistic_dmg": 6, "ballistic_cd": 6, "ballistic_rng": 4}},
+        {"id": "firepower_theory_ii", "name": "高等火力理论", "tab": "theory", "tag": "理论",
+         "desc": "以火控数据与高超音速弹道试验推进火力理论，突破现有强化上限。",
+         "effect": "弹道伤害、弹道射速上限 8；弹道射程上限 6。",
+         "cost": 120, "time": 85, "prereqs": ["firepower_theory"],
+         "x": 0.80, "y": 0.28, "glyph": "火",
+         "caps": {"ballistic_dmg": 8, "ballistic_cd": 8, "ballistic_rng": 6}},
+        {"id": "drone_theory", "name": "无人系统理论", "tab": "theory", "tag": "理论",
+         "desc": "研究无人作战单元的编队、能源与回收技术，为无人系统强化提供依据。",
+         "effect": "浮游炮、光环、吸能上限 6；舰载机伤害、冷却上限 3。",
+         "cost": 55, "time": 40, "prereqs": ["standard"],
+         "x": 0.12, "y": 0.70, "glyph": "机",
+         "caps": {"orb": 6, "aura": 6, "lifesteal": 6, "lpc_dmg": 3, "lpc_cd": 3}},
+        {"id": "drone_theory_ii", "name": "高等无人系统理论", "tab": "theory", "tag": "理论",
+         "desc": "通过大规模集群试验提升无人系统协同效率，进一步释放强化空间。",
+         "effect": "浮游炮、光环、吸能上限 8；舰载机伤害、冷却上限 5。",
+         "cost": 120, "time": 85, "prereqs": ["drone_theory"],
+         "x": 0.34, "y": 0.70, "glyph": "机",
+         "caps": {"orb": 8, "aura": 8, "lifesteal": 8, "lpc_dmg": 5, "lpc_cd": 5}},
+        {"id": "logistics_theory", "name": "后勤理论", "tab": "theory", "tag": "理论",
+         "desc": "研究战场拾取、雷达与防护设备的后勤保障效率。",
+         "effect": "拾取范围、雷达范围、雷达扫描、照明弹冷却上限 3。",
+         "cost": 55, "time": 40, "prereqs": ["standard"],
+         "x": 0.58, "y": 0.70, "glyph": "勤",
+         "caps": {"pickup": 3, "radar_range": 3, "radar_sweep": 3, "flare_cd": 3}},
+        {"id": "logistics_theory_ii", "name": "高等后勤理论", "tab": "theory", "tag": "理论",
+         "desc": "建立标准化后勤体系，提升辅助设备的使用上限。",
+         "effect": "拾取范围、雷达范围、雷达扫描、照明弹冷却上限 5。",
+         "cost": 120, "time": 85, "prereqs": ["logistics_theory"],
+         "x": 0.80, "y": 0.70, "glyph": "勤",
+         "caps": {"pickup": 5, "radar_range": 5, "radar_sweep": 5, "flare_cd": 5}},
+        # ---------------- 装备蓝图：5 项 ----------------
+        {"id": "bp_ballistics", "name": "实弹武器蓝图", "tab": "equipment", "tag": "装备",
+         "desc": "绘制实弹武器生产线图纸，解锁两件新型实弹武器在商店的生产资格。",
+         "effect": "解锁商店购买：裁决者轨道炮、洪流速射炮。",
+         "cost": 150, "time": 100, "prereqs": ["firepower_theory_ii"],
+         "x": 0.18, "y": 0.30, "glyph": "弹",
+         "unlocks": ["decree_railgun", "torrent_flak"]},
+        {"id": "bp_energy", "name": "能量武器蓝图", "tab": "equipment", "tag": "装备",
+         "desc": "绘制能量武器生产线图纸，解锁两件新型能量武器在商店的生产资格。",
+         "effect": "解锁商店购买：日冕长矛、新星脉冲炮。",
+         "cost": 150, "time": 100, "prereqs": ["firepower_theory_ii"],
+         "x": 0.50, "y": 0.30, "glyph": "能",
+         "unlocks": ["corona_lance", "nova_pulse_cannon"]},
+        {"id": "bp_missiles", "name": "导弹武器蓝图", "tab": "equipment", "tag": "装备",
+         "desc": "绘制导弹武器生产线图纸，解锁两件新型导弹在商店的生产资格。",
+         "effect": "解锁商店购买：破城重型鱼雷、群星集束导弹。",
+         "cost": 150, "time": 100, "prereqs": ["firepower_theory_ii"],
+         "x": 0.82, "y": 0.30, "glyph": "导",
+         "unlocks": ["siege_hammer", "swarm_harvester"]},
+        {"id": "bp_fighters", "name": "舰载机蓝图", "tab": "equipment", "tag": "装备",
+         "desc": "绘制舰载机生产线图纸，解锁两型新型舰载机在商店的生产资格。",
+         "effect": "解锁商店购买：夜枭、天罚。",
+         "cost": 160, "time": 110, "prereqs": ["drone_theory_ii"],
+         "x": 0.34, "y": 0.72, "glyph": "翼",
+         "unlocks": ["lpc_nightowl", "lpc_calamity"]},
+        {"id": "bp_hullmods", "name": "舰体改装蓝图", "tab": "equipment", "tag": "装备",
+         "desc": "绘制舰体改装图纸，解锁两件新型船插在商店的生产资格。",
+         "effect": "解锁商店购买：相位护盾阵列、联合火控网络。",
+         "cost": 170, "time": 120, "prereqs": ["survival_theory_ii"],
+         "x": 0.68, "y": 0.72, "glyph": "改",
+         "unlocks": ["hm_phase_shield", "hm_fire_net"]},
     ],
-    "kill_div": 100.0,
-    "minute_rate": 1.0,
-    "boss_bonus": 5,
+    "tag_colors": {
+        "基础": (120, 200, 220),
+        "工程": (200, 170, 110),
+        "社会": (140, 200, 150),
+        "工业": (200, 140, 90),
+        "军事": (190, 140, 200),
+        "尖端": (220, 180, 90),
+        "理论": (110, 200, 255),
+        "装备": (255, 185, 100),
+        "战斗": (255, 125, 100),
+        "生存": (120, 220, 175),
+        "殖民地": (165, 150, 255),
+    },
+}
+RESEARCH_NODES = {n["id"]: n for n in RESEARCH_CFG["nodes"]}
+RESEARCH_IDS = [n["id"] for n in RESEARCH_CFG["nodes"]]
+RESEARCH_TAB_IDS = {key: [nid for nid in RESEARCH_IDS
+                          if RESEARCH_NODES[nid].get("tab") == key]
+                    for key, _label in RESEARCH_TAB_ORDER}
+
+# 理论科技存在前的初始上限。只覆盖 16 项可重复购买的商店强化。
+UPGRADE_BASE_CAPS = {
+    "hp_up": 4, "shield_up": 4, "shield_regen": 2, "armor_up": 3,
+    "ballistic_dmg": 3, "ballistic_cd": 3, "ballistic_rng": 2,
+    "orb": 3, "aura": 3, "lifesteal": 3, "lpc_dmg": 2, "lpc_cd": 2,
+    "pickup": 2, "radar_range": 2, "radar_sweep": 2, "flare_cd": 2,
+}
+
+# 增益类科技对玩家属性的实时修正（由 Game 同步进 Player 的 HullMod 之后一层）。
+RESEARCH_PLAYER_ADDS = {
+    "armor_craft": {"armor": 6.0},
+}
+RESEARCH_PLAYER_MULS = {
+    "fire_control": {"ballistic_damage_mult": 1.05},
+    "rapid_reload": {"ballistic_cd_mult": 1.0 / 1.05},
+    "fighter_control": {"lpc_damage_mult": 1.08},
+    "shield_flow": {"shield_regen": 1.10},
+}
+
+RESEARCH_BONUSES = {
+    "construction_time": {"rail_prefab": 0.10},
+    "research_output": {"colonial_academy": 0.25, "research_collab": 0.15},
+    "industry_output": {"efficient_production": 0.15, "industrial_auto": 0.10},
+    "population_growth": {"pop_management": 0.10, "colony_admin": 0.10},
+    "living_need": {"livelihood": 0.15},
+    "facility_cost": {"orbital_industry": 0.15},
 }
 
 NUKE_CFG = {
@@ -2304,6 +2643,7 @@ ENEMY_BASE_CFG = {
     "gun_range": 980.0,
     "gun_dmg": 42.0,
     "gun_cd": 2.4,
+    "gun_spread_deg": 3.0,
     "nuke_interval": (42.0, 68.0),
     "arsenal_hp": 1500.0,
     "arsenal_speed": 46.0,
@@ -2329,9 +2669,433 @@ ENEMY_BASE_SUPPORT_COLOR = {
     "power": (160, 126, 112),
     "depot": (146, 132, 126),
     "comms": (122, 146, 154),
+    "air_node": (154, 126, 164),
     "sam": (174, 146, 114),
 }
-ENEMY_BASE_SUPPORT_TYPES = ("barracks", "ammo", "fuel", "power", "depot", "comms")
+# sam 是旧外围设施名，保留配色但暂不进入设施状态；air_node 为新版空天旅指挥所节点。
+ENEMY_BASE_SUPPORT_TYPES = ("barracks", "ammo", "fuel", "power", "depot", "comms",
+                            "air_node")
+
+# ------------------------------------------------------------
+# 敌方双线合成化编制（数据驱动）
+# 地面线：地面指挥 / 地面侦察 / 装甲合成营 / 地面保障
+# 空天线：空天指挥 / 空中侦察 / 舰载机合成营 / 星舰编队 / 空天保障
+# 每个系数由基地设施存活率 + 对应建制单位存活率加权得到 0..1；
+# 玩家打掉设施或建制单位 -> 系数下降 -> 行为降级（不新增平级战斗单位）。
+# ------------------------------------------------------------
+ENEMY_BRIGADE_CFG = {
+    "facility_names": {
+        "silo": "发射井", "nuclear_factory": "核工厂", "hangar": "机库",
+        "gun": "炮台", "radar": "雷达", "barracks": "营房", "ammo": "弹药库",
+        "fuel": "油料库", "power": "电站", "depot": "仓库", "comms": "通信站",
+        "air_node": "空天节点",
+    },
+    # 基地血量跌破这些比例时，对应设施被摧毁（按基地血量档位依次掉节点）。
+    # 里程碑只影响设施状态，不改基地本体血量/护盾/炮台逻辑。
+    "facility_thresholds": (
+        (0.86, "radar"), (0.76, "comms"), (0.66, "ammo"), (0.56, "air_node"),
+        (0.46, "fuel"), (0.37, "hangar"), (0.29, "power"), (0.21, "depot"),
+        (0.13, "barracks"),
+    ),
+    # 系数 = 设施加权存活率 + 建制单位加权存活率；无数据的单位项自动不计入分母。
+    "components": {
+        "ground_command": {
+            "label": "地面指挥", "short": "地指",
+            "facilities": {"radar": 0.65, "comms": 0.35},
+            "units": {"mobile_command": 0.10, "spectrum_station": 0.05},
+        },
+        "air_command": {
+            "label": "空天指挥", "short": "空指",
+            "facilities": {"radar": 0.35, "comms": 0.25, "air_node": 0.40},
+            "units": {},
+        },
+        "ground_recon": {
+            # M11：地面侦察分队 + 侦察无人机 + 基地雷达共同承载。
+            "label": "地面侦察", "short": "地侦",
+            "facilities": {"radar": 1.0},
+            "units": {"ground_recon": 0.15, "swarm_control": 0.10,
+                      "micro_recon": 0.10},
+        },
+        "air_recon": {
+            "label": "空中侦察", "short": "空侦",
+            "facilities": {"radar": 0.25},
+            "units": {"recon": 0.30, "ew": 0.30, "awacs": 0.15,
+                      "ew_command": 0.08, "micro_recon": 0.06},
+        },
+        "armor_battalion": {
+            "label": "装甲营", "short": "装甲",
+            "facilities": {},
+            "units": {"normal": 0.25, "medium": 0.25, "spg": 0.15,
+                      "artillery": 0.15},
+        },
+        "air_defense": {
+            # M8：防空营独立于装甲营；防空炮台/近程防空/防空雷达车共同承载。
+            "label": "防空营", "short": "防空",
+            "facilities": {"gun": 0.20},
+            "units": {"phalanx": 0.20, "s300": 0.20,
+                      "air_defense_radar": 0.20},
+        },
+        "carrier_air_wing": {
+            "label": "舰载机营", "short": "舰载",
+            "facilities": {"hangar": 0.20, "ammo": 0.20},
+            "units": {"strike": 0.25, "fighter": 0.20, "recon": 0.08, "ew": 0.07,
+                      "antirad_drone": 0.06},
+        },
+        "starship": {
+            "label": "星舰编队", "short": "星舰",
+            "facilities": {},
+            "units": {"carrier": 0.35, "cruiser": 0.10, "destroyer": 0.15,
+                      "frigate": 0.25, "arsenal": 0.15},
+        },
+        "ground_logistics": {
+            "label": "地面保障", "short": "地勤",
+            "facilities": {"fuel": 0.30, "power": 0.25, "depot": 0.25,
+                           "barracks": 0.20},
+            "units": {"engineer_squad": 0.08, "repair_squad": 0.08},
+        },
+        "air_logistics": {
+            "label": "空天保障", "short": "空勤",
+            "facilities": {"hangar": 0.35, "ammo": 0.35, "power": 0.15},
+            "units": {"supply_center": 0.075, "mobile_factory": 0.075,
+                      "repair_drone": 0.06},
+        },
+    },
+    "readiness_weights": {
+        "ground_command": 0.10, "air_command": 0.10,
+        "ground_recon": 0.10, "air_recon": 0.10,
+        "armor_battalion": 0.12, "air_defense": 0.08,
+        "carrier_air_wing": 0.12,
+        "starship": 0.10, "ground_logistics": 0.13, "air_logistics": 0.13,
+    },
+    "effects": {
+        # 索敌/装订：侦察或指挥缺失时散布变大，最坏约 4 倍。
+        "spread": {"recon_gain": 1.60, "command_gain": 0.80, "max_mult": 4.0},
+        "air_wing": {
+            "recon_need_below": 0.70, "recon_extra_per_missing": 2.5,
+            "recon_extra_max": 2,
+            "strike_weight_loss": 0.70, "fighter_weight_loss_logistics": 0.60,
+            "wave_size_loss_recon": 0.35, "wave_size_loss_logistics": 0.35,
+            # 舰载机合成营自身缺编（攻击/护航战损）也压缩下一波规模。
+            "wing_strength_wave_gain": 0.35,
+            "min_wave_scale": 0.45,
+            "launch_cd_gain_logistics": 1.0,
+            "rebuild_rate_floor": 0.35,
+            "spacing_gain_command": 0.65, "spacing_gain_recon": 0.25,
+            "orbit_speed_floor": 0.45,
+        },
+        "ground": {
+            "armor_speed_floor": 0.45,
+            "formation_spread_gain_command": 0.80,
+            # 装甲营自身缺编时，队形进一步松散。
+            "formation_spread_gain_strength": 0.25,
+            "armor_push_count_floor": 0.55,
+            "artillery_cd_gain_logistics": 0.90,
+            "silo_cooldown_gain_command": 0.60,
+        },
+        "starship": {
+            "escort_cd_gain_command": 0.60,
+            # 巡洋/驱逐/护卫自身战损同样拖慢护航舰武器循环。
+            "escort_cd_gain_starship": 0.40,
+        },
+        "nuclear": {
+            # N1 门槛推进时间基准（秒）与指挥缺失时的最低速度。
+            "n1_gate_time": 60.0, "command_speed_floor": 0.35,
+            "enemy_cd_gain_command": 0.80,
+            "budget_regen_gain_command": 0.80,
+            # 地面指挥低于此值时，基地/发射井沿用既有 AUTONOMOUS 逻辑。
+            "autonomous_command_below": 0.45,
+        },
+    },
+}
+
+# ============================================================
+#  M1–M5：数据链 / 预备队 / 建制溃散 / 联合火力 / 核授权
+#  全部数值集中在这里；单位归属、阈值与效果均数据驱动。
+# ============================================================
+ENEMY_BRIGADE_NET_CFG = {
+    # ---- M1 数据链 / C2 ----
+    "link": {
+        "online_above": 0.70,       # 链路质量 >= 此值：在线
+        "degraded_above": 0.38,     # >= 此值：降级；否则失联
+        # 玩家支援机（电子战）干扰：与敌方 EW 压制玩家雷达同用 0.62 系数。
+        # 复用既有电子战压制参数：900m 内 -38% 锁定距离。
+        "support_jam": {"radius": 900.0, "quality_mult": 0.62},
+        # 敌方 EW 压制玩家雷达的既有 900m / 38% 机制（保留原行为，改为配置读取）。
+        "ew_radar_jam": {"radius": 900.0, "reach_mult": 0.62},
+        # 被 EMP / 电子瘫痪时的链路衰减。
+        "emp_quality_mult": 0.62,
+        # 无内置散布的舰炮/导弹在链路降级或失去联合火力槽位时的附加散布。
+        "ship_spread_deg": 2.5,
+        "missile_spread": 45.0,
+        # 状态倍率：索敌范围/目标刷新间隔/火力散布/编队间距/武器循环/协同速度。
+        "states": {
+            "online":   {"detect": 1.00, "target": 1.00, "spread": 1.00,
+                         "spacing": 1.00, "fire_cd": 1.00, "coord": 1.00},
+            "degraded": {"detect": 0.80, "target": 1.60, "spread": 1.35,
+                         "spacing": 1.25, "fire_cd": 1.15, "coord": 0.75},
+            "lost":     {"detect": 0.60, "target": 2.50, "spread": 1.75,
+                         "spacing": 1.50, "fire_cd": 1.30, "coord": 0.50},
+        },
+        # kind → (线, 所属建制系数)；用于“指挥完整度 × 建制完整度”的链路质量。
+        "unit_groups": {
+            "normal": ("ground", "armor_battalion"),
+            "medium": ("ground", "armor_battalion"),
+            "small": ("ground", "armor_battalion"),
+            "elite": ("ground", "armor_battalion"),
+            "boss": ("ground", "armor_battalion"),
+            "artillery": ("ground", "armor_battalion"),
+            "spg": ("ground", "armor_battalion"),
+            "phalanx": ("ground", "air_defense"),
+            "s300": ("ground", "air_defense"),
+            "mobile_launcher": ("ground", "armor_battalion"),
+            "base": ("ground", "ground_command"),
+            "recon": ("air", "air_recon"),
+            "ew": ("air", "air_recon"),
+            "awacs": ("air", "air_command"),
+            "data_node": ("air", "air_command"),
+            "command_center": ("air", "air_command"),
+            "strike": ("air", "carrier_air_wing"),
+            "fighter": ("air", "carrier_air_wing"),
+            "carrier": ("air", "starship"),
+            "cruiser": ("air", "starship"),
+            "destroyer": ("air", "starship"),
+            "frigate": ("air", "starship"),
+            "arsenal": ("air", "starship"),
+            "supply_center": ("air", "air_logistics"),
+            "mobile_factory": ("air", "air_logistics"),
+            # M6–M10 新单位：仍按地面/空天线挂到对应建制。
+            "engineer_squad": ("ground", "ground_logistics"),
+            "repair_squad": ("ground", "ground_logistics"),
+            "repair_drone": ("air", "air_logistics"),
+            "mobile_command": ("ground", "ground_command"),
+            "spectrum_station": ("ground", "ground_command"),
+            "air_defense_radar": ("ground", "air_defense"),
+            "ew_command": ("air", "air_recon"),
+            "antirad_drone": ("air", "air_recon"),
+            "swarm_control": ("ground", "ground_recon"),
+            "ground_recon": ("ground", "ground_recon"),
+            "micro_recon": ("air", "air_recon"),
+            "suicide_drone": ("air", "air_recon"),
+        },
+    },
+
+    # ---- M2 预备队 / 增援波次 ----
+    "reserve": {
+        "initial_pool": 24.0,
+        "max_pool": 90.0,
+        "trickle_per_sec": 0.045,   # 满战备时每秒解锁的预备队点数
+        "cost_scale": 1.0,
+        "max_pending": 2,
+        "delay_base": 18.0,         # 满保障时的基本投入延迟（秒）
+        "delay_logistics_gain": 95.0,  # 保障归零时额外延迟
+        "player_near_base": 1500.0, # 玩家推进到基地此半径内触发
+        "nuclear_phase": 1,         # N1 起触发
+        "battalion_below": 0.65,
+        # 每类预备队的兵种组成、点数成本、所属线。
+        "types": {
+            "armor": {"kinds": ["normal", "medium", "spg"],
+                      "cost": 6.0, "line": "ground", "count": 3},
+            "air": {"kinds": ["strike", "fighter", "recon"],
+                    "cost": 5.0, "line": "air", "count": 2},
+            "artillery": {"kinds": ["artillery", "spg"],
+                          "cost": 4.0, "line": "ground", "count": 2},
+        },
+        # 触发优先级：先按缺编营补，再按玩家推进/核阶段补炮兵。
+        "priorities": ["armor", "air", "artillery"],
+    },
+
+    # ---- M3 建制溃散 / 崩溃阈值 ----
+    "collapse": {
+        "armor_threshold": 0.40,
+        "air_threshold": 0.40,
+        "removed_threshold": 0.02,
+        "retreat_speed_mult": 0.80,
+        "regroup_logistics_min": 0.55,
+        "regroup_time": 55.0,
+        "regroup_kinds": {
+            "armor": ["normal", "medium", "spg", "artillery"],
+            "air": ["strike", "fighter", "recon"],
+        },
+        # 溃散时哪些单位停止进攻/后撤；air 含侦察/电子战排以保持合成营一体。
+        "routed_kinds": {
+            "armor": ["normal", "medium", "small", "spg", "artillery", "phalanx",
+                      "s300", "elite", "mobile_launcher", "boss"],
+            "air": ["strike", "fighter", "recon", "ew"],
+        },
+    },
+
+    # ---- M4 联合火力协调 ----
+    "joint": {
+        "recon_weight": 0.45,
+        "command_weight": 0.40,
+        "base_share": 0.15,
+        "command_min": 0.45,
+        "degraded_mult": 0.65,
+        "no_slot_spread": 1.35,
+        "offline_no_slot_mult": 1.15,
+        "reassign_interval": 1.0,
+        "priority": ["arsenal", "carrier", "cruiser", "destroyer", "frigate",
+                     "mobile_launcher", "spg", "artillery", "strike", "fighter",
+                     "phalanx", "s300", "elite", "medium", "normal", "small",
+                     "base"],
+    },
+
+    # ---- M5 核授权链 ----
+    "nuclear": {
+        "command_min": 0.45,
+        "authorization_floor": 0.35,
+        "launch_cd_gain": 0.80,
+        "spread_gain": 1.40,
+        "autonomous_spread_mult": 1.35,  # 既有 AUTONOMOUS 散布保留
+    },
+}
+
+# ============================================================
+#  M6–M10：工程阵地 / 频谱争夺 / 防空压制 / 无人集群 / 战场抢修
+#  新单位仍挂在双线建制下；数值、周期、半径全部从这里读取。
+# ============================================================
+ENEMY_WARFARE_CFG = {
+    # ---- M10 战场抢修 / 残骸回收 ----
+    "repair": {
+        "ground_kind": "repair_squad",
+        "air_kind": "repair_drone",
+        "ground_rate": 18.0,          # 抢修分队每秒恢复的生命
+        "air_rate": 12.0,             # 维修无人机每秒恢复的生命
+        "ground_range": 420.0,
+        "air_range": 560.0,
+        "max_ratio": 0.85,            # 抢修上限：无法把单位修到满血
+        "interval": 1.0,
+        "damage_delay": 2.5,          # 刚受伤后暂不抢修
+        "engineering_rate_gain": 0.5, # 工程完整度对抢修速度的加成
+        "wreck_lifetime": 110.0,
+        "wreck_value": 2.5,           # 残骸换算的预备队/资源点数
+        "player_wreck_gold": 7.0,
+        "player_pickup_radius": 76.0,
+        "enemy_salvage_radius": 300.0,
+        "enemy_salvage_delay": 6.0,
+    },
+    # ---- M6 工程与阵地体系 ----
+    "engineering": {
+        "squad_kind": "engineer_squad",
+        "obstacle_kind": "minefield",
+        "obstacles_per_squad": 3,
+        "obstacle_interval": 8.0,
+        "obstacle_spread": 260.0,
+        "obstacle_decay": 2.0,        # 工程兵不足时，多余障碍每秒损失的生命
+        "mine_damage": 24.0,
+        "mine_interval": 1.2,
+        "mine_trigger_radius": 18.0,
+        "site_bonus_gain": 0.35,      # 阵地加成（抢修/障碍耐久）
+        "mobile_command_kind": "mobile_command",
+        "transfer_time": 18.0,
+        "transfer_command_mult": 0.55,
+        "mobile_command_floor": 0.55,
+        "transfer_trigger": 0.60,
+    },
+    # ---- M7 频谱争夺 ----
+    "spectrum": {
+        "station_kind": "spectrum_station",
+        "vehicle_kind": "ew_command",
+        "station_weight": 2.0,
+        "vehicle_weight": 1.5,
+        "ew_weight": 1.0,
+        "micro_kind": "micro_recon",
+        "micro_weight": 0.35,
+        "player_base_power": 1.0,
+        "player_support_weight": 1.5,
+        "update_interval": 0.5,
+        "link_gain": 0.35,
+        "link_loss": 0.35,
+        "recon_gain": 0.35,
+        "recon_loss": 0.35,
+        "player_recon_loss": 0.40,
+        "player_recon_gain": 0.30,
+        "ratio_divisor": 2.0,
+        "min": -1.0,
+    },
+    # ---- M8 防空压制循环 ----
+    "air_defense": {
+        "radar_kind": "air_defense_radar",
+        "harm_kind": "antirad_drone",
+        "intercept_range": 520.0,
+        "intercept_interval": 1.0,
+        "intercept_damage": 4.0,
+        "switch_on_threat": 900.0,
+        "switch_off_threat": 1500.0,
+        "min_on_time": 6.0,
+        "min_off_time": 8.0,
+        "spectrum_on_above": -0.20,
+        "off_harm_mult": 0.0,
+        "harm_launch_range": 1200.0,
+        "harm_launch_interval": 7.0,
+        "harm_damage": 48.0,
+        "harm_speed": 280.0,
+        "harm_life": 22.0,
+        "harm_hit_radius": 26.0,
+        "enemy_harm_damage": 26.0,
+        "enemy_harm_speed": 230.0,
+        "enemy_harm_range": 900.0,
+    },
+    # ---- M9 无人集群 ----
+    "swarm": {
+        "control_kind": "swarm_control",
+        "swarm_kind": "suicide_drone",
+        "micro_kind": "micro_recon",
+        "swarms_per_control": 4,
+        "micros_per_control": 2,
+        "spawn_interval": 9.0,
+        "spawn_spread": 180.0,
+        "control_range": 900.0,
+        "lost_duration": 14.0,
+        "swarm_speed": 195.0,
+        "swarm_damage": 26.0,
+        "swarm_detonate_radius": 44.0,
+        "micro_speed": 215.0,
+        "micro_circle": 360.0,
+        "micro_recon_bonus": 0.12,
+    },
+}
+
+# ============================================================
+#  M11：接触—报告—响应链（行为层）
+#  不改 M1–M10 的数值与核门槛状态机；这里只决定“谁发现、谁回传、
+#  谁能开火”。角色/延迟/等级/门限全部数据驱动。
+# ============================================================
+ENEMY_CONTACT_CFG = {
+    "roles": {
+        "sensor": ["awacs", "recon", "ew", "micro_recon", "spectrum_station",
+                   "air_defense_radar", "ew_command", "ground_recon"],
+        "support": ["engineer_squad", "repair_squad", "repair_drone",
+                    "swarm_control", "minefield"],
+        "response": ["arsenal", "base", "mobile_launcher", "artillery", "spg"],
+        "command": ["carrier", "command_center", "mobile_command", "data_node",
+                    "supply_center", "mobile_factory"],
+        "combat": ["strike", "fighter", "normal", "small", "medium", "elite",
+                   "boss", "phalanx", "s300", "cruiser", "destroyer", "frigate",
+                   "suicide_drone", "antirad_drone"],
+    },
+    "default_role": "combat",
+    "sensor_enhanced": ["recon", "ew", "spectrum_station", "ew_command",
+                        "ground_recon"],
+    "grade": {"basic": 1, "enhanced": 2, "full": 3},
+    "contact_hold": 0.35,
+    "report_delay": {"online": 2.5, "degraded": 7.0},
+    "report_memory": 20.0,
+    "source_ttl": 24.0,
+    "repeat_cd": 8.0,
+    "self_defense_time": 10.0,
+    "autonomous_spread_mult": 1.35,
+    "auth": {"command_min": 0.45, "full_command_min": 0.55, "min_grade": 1},
+    "return": {"arrive": 120.0, "timeout": 24.0, "speed_mult": 1.15},
+    "retreat_time": 9.0,
+    "hooks": {
+        "reserve_alert": 12.0, "nuclear_alert": 15.0, "radar_alert": 8.0,
+        "nuclear_min_grade": 3, "collapse_min_grade": 3,
+        "collapse_margin": 0.12,
+        "nuclear_speed_bonus": 0.25, "joint_bonus": 0.08,
+        "collapse_alert": 10.0,
+    },
+}
 
 COLONY_ITEM_CFG = {
     "synchrotron_core": {"name": "同步加速器核心", "icon": "synchrotron_core.png",
@@ -2377,6 +3141,7 @@ INDUSTRY_LEVEL_ART = {
     "farming":         ("farming_low.png", "farming_med.png", "farming_high.png"),
     "fuel_production": ("fuel_production.png", "advanced_fuel_production.png",
                         "advanced_fuel_production.png"),
+    "laboratory":      ("refining.png", "light_industry.png", "heavy_industry.png"),
     "patrol":          ("patrol_hq.png", "military_base.png", "high_command.png"),
     # T1~T3 用地面防空阵地，T4~T5 换成重型炮台群
     "ground_defense":  ("ground_defenses.png", "ground_defenses.png",
@@ -2435,6 +3200,10 @@ COLONY_CFG = {
                             "levels": ["燃料生产", "先进燃料生产", "先进燃料生产 II"],
                             "icon": "fuel_production.png", "desc": "消耗挥发物与有机物产出燃料。",
                             "income": 9.0},
+        "laboratory": {"name": "实验室", "cost": 500, "max": 3,
+                       "levels": ["实验室", "高级实验室", "前沿实验室"],
+                       "icon": "refining.png",
+                       "desc": "消耗补给产出科研数据（MB）；每 30 秒结算一次，补给不足时按比例减产。"},
         "patrol": {"name": "巡逻队指挥部", "cost": 500, "max": 3,
                    "levels": ["巡逻队指挥部", "军事基地", "最高指挥部"],
                    "icon": "patrol_hq.png",
@@ -2604,7 +3373,6 @@ COLONY_CFG = {
 
 # ============================================================
 #  殖民地 2.0：待勘探建设地址 / 星球特性 / 原材料生产链 / 交通网络
-#  —— 参考《远行星号》的殖民地：先勘探、再选址，人口决定居住区，
 #     产业吃原材料，殖民地之间靠公路 / 铁路 / 商船连成网络。
 # ============================================================
 COLONY_SITE_CFG = {
@@ -2768,35 +3536,39 @@ COLONY_TRAIT_ART = {
     "remote": "frontier.png",
 }
 
-# 产业生产配方（每级每 30 秒）。没有输入就没有产出——缺料即停产。
+# 产业生产配方（每级每 30 秒）。
+# - 只有 out（采掘/农业）：固定产出，单位以千计（矿场 Lv.1 每周期约 2400 矿）。
+# - in + out + cap（加工设施）：in/out 是“每批”消耗与产出，cap 是每级每周期
+#   最多可开工的批次数；实际产出由实际投入的批次数决定，而不是按配方无条件产出。
+#   设施等级限制产能，原料不足则按比例减产。
+# - 只有 in（巡逻队总部 / 空间站）：设施运转需求，同样按满足程度缩减消耗。
 # variants = 可替代配方：满足任意一组即可开工；多组同时满足时会一起开工，
 #            分别产出对应产物（冶炼厂：矿石→金属，稀有矿石→稀有金属）。
-# 只有 in 没有 out 的配方是设施运转需求（巡逻队总部 / 空间站）。
 COLONY_PRODUCTION = {
     "mining": {
-        "out": {"ore": 6.0, "rare": 1.0, "organics": 2.0, "volatiles": 1.5}},
+        "out": {"ore": 2400.0, "rare": 1000.0, "organics": 1200.0, "volatiles": 1000.0}},
     "farming": {
-        "out": {"food": 5.0, "organics": 2.0}},
+        "out": {"food": 2400.0, "organics": 1200.0}},
     "refining": {
         "variants": [
-            {"in": {"ore": 4.0}, "out": {"metal": 3.0}},
-            {"in": {"rare": 1.5}, "out": {"raremetals": 1.2}},
+            {"in": {"ore": 4.0}, "out": {"metal": 3.0}, "cap": 600.0},
+            {"in": {"rare": 1.5}, "out": {"raremetals": 1.2}, "cap": 700.0},
         ]},
     "heavy_industry": {
         "in": {"metal": 3.0, "raremetals": 1.0, "organics": 2.0, "volatiles": 2.0},
         "out": {"supplies": 2.0, "heavymachinery": 1.0,
-                "heavyweapons": 0.6, "drugs": 1.2}},
+                "heavyweapons": 0.6, "drugs": 1.2}, "cap": 600.0},
     "light_industry": {
         "in": {"metal": 2.0, "organics": 2.0},
-        "out": {"goods": 2.0, "luxurygoods": 1.0}},
+        "out": {"goods": 2.0, "luxurygoods": 1.0}, "cap": 600.0},
     "fuel_production": {
-        "in": {"volatiles": 2.0, "organics": 2.0}, "out": {"fuel": 3.0}},
+        "in": {"volatiles": 2.0, "organics": 2.0}, "out": {"fuel": 3.0}, "cap": 500.0},
     "patrol": {
-        "in": {"supplies": 1.0, "heavymachinery": 1.0}},
+        "in": {"supplies": 600.0, "heavymachinery": 600.0}},
     "station": {
-        "in": {"supplies": 1.0, "heavymachinery": 1.0}},
+        "in": {"supplies": 600.0, "heavymachinery": 600.0}},
     "bunker_agri": {
-        "in": {"fuel": 1.0}, "out": {"food": 3.0}},
+        "in": {"fuel": 1.0}, "out": {"food": 3.0}, "cap": 600.0},
 }
 
 # 交通网络：每个殖民地两两之间按距离与设施解锁链路。
@@ -2819,7 +3591,7 @@ COLONY_LINK_CFG = {
         "max_total": 64,            # 全场商船总数上限（性能与观感）          # 每条航线上的商船数量
         "speed": 78.0,                # 世界单位 / 秒
         "hp": 260.0,
-        "cargo": 90.0,                # 每趟搬运的原材料量
+        "cargo": 36000.0,             # 每趟搬运的原材料量
         "respawn": 26.0,              # 被击沉后重生的秒数
         "interdict_range": 460.0,     # 敌人此距离内会拦截商船
         "interdict_dps": 15.0,        # 拦截伤害 / 秒
@@ -2843,22 +3615,22 @@ COLONY_CFG.update({
     "pop_cap_base": 950.0,         # 人口上限基数
     "pop_cap_per_dev": 0.22,       # 每级开发程度提升人口上限
     "pop_income": 0.028,           # 每人每 30 秒的金币产出
-    "pop_food": 0.015,             # 每人每 30 秒的食物消耗
-    "pop_goods": 0.006,            # 每人每 30 秒的日用品消耗
-    "pop_luxury": 0.0024,          # 每人每 30 秒的奢侈品消耗
-    "pop_drugs": 0.0012,           # 每人每 30 秒的药物消耗
+    "pop_food": 6.0,               # 每人每 30 秒的食物消耗
+    "pop_goods": 2.4,              # 每人每 30 秒的日用品消耗
+    "pop_luxury": 0.96,            # 每人每 30 秒的奢侈品消耗
+    "pop_drugs": 0.48,             # 每人每 30 秒的药物消耗
     "pop_start": 180.0,
-    "stock_cap": 1600.0,
-    "start_stock": {"ore": 60.0, "rare": 20.0, "organics": 30.0, "goods": 18.0,
-                    "fuel": 24.0, "food": 48.0, "heavymachinery": 6.0,
-                    "heavyweapons": 2.0, "volatiles": 20.0, "metal": 24.0,
-                    "raremetals": 8.0, "drugs": 6.0, "supplies": 12.0,
-                    "luxurygoods": 6.0},
-    # 重型机械库存 → 其他工业效率加成（每单位 +1%，上限 +50%）
-    "heavy_machinery_bonus_per_unit": 0.01,
+    "stock_cap": 640000.0,
+    "start_stock": {"ore": 24000.0, "rare": 8000.0, "organics": 12000.0, "goods": 7200.0,
+                    "fuel": 9600.0, "food": 19200.0, "heavymachinery": 2400.0,
+                    "heavyweapons": 800.0, "volatiles": 8000.0, "metal": 9600.0,
+                    "raremetals": 3200.0, "drugs": 2400.0, "supplies": 4800.0,
+                    "luxurygoods": 2400.0},
+    # 重型机械库存 → 其他工业效率加成（每单位 +0.0025%，上限 +50%）
+    "heavy_machinery_bonus_per_unit": 0.000025,
     "heavy_machinery_bonus_cap": 0.50,
     # 重武器库存 → 巡逻队 / 空间站 / 殖民地本体的伤害与攻速加成
-    "heavy_weapons_bonus_per_unit": 0.01,
+    "heavy_weapons_bonus_per_unit": 0.000025,
     "heavy_weapons_bonus_cap": 0.50,
     # 人口生活水平 = 日用品 / 奢侈品 / 药物 满足度加权。
     # 生活水平高时，正向增长（出生 + 迁入）加快，负向减少（死亡 + 迁出）变慢。
@@ -2867,7 +3639,7 @@ COLONY_CFG.update({
     "living_decline_reduction": 0.45,
     "living_industry_penalty": 0.25,   # 生活水平归零时，全部工业产出 -25%
     "trade_gold": 3.2,             # 每条链路每点流通每 30 秒的金币
-    "import_rate": 55.0,           # 每条链路每 30 秒可搬运的原材料
+    "import_rate": 22000.0,        # 每条链路每 30 秒可搬运的原材料
     "famine_growth": -0.55,        # 缺粮时人口增长乘数
     "unrest_growth": -0.45,        # 旧字段：缺日用品时的人口增长惩罚（当前按 0.62 系数结算）
     "near_competition": 900.0,     # 此距离内的其他殖民地会分流人口
@@ -2957,6 +3729,60 @@ UNIT_CFG.update({
         "hp": 110.0, "speed": 26.0, "radius": 24, "armor": 20.0,
         "shield_ratio": 0.20, "xp": 10, "ammo": 10, "damage": 8.0,
     },
+    # ---- M6–M10：新增建制单位（仍按双线挂靠，不新增平级战斗单位）----
+    "engineer_squad": {
+        "hp": 150.0, "speed": 32.0, "radius": 16, "armor": 8.0,
+        "shield_ratio": 0.12, "xp": 25, "ammo": 0, "damage": 0.0,
+    },
+    "minefield": {
+        "hp": 80.0, "speed": 0.0, "radius": 20, "armor": 6.0,
+        "shield_ratio": 0.0, "xp": 4, "ammo": 0, "damage": 0.0,
+    },
+    "mobile_command": {
+        "hp": 300.0, "speed": 38.0, "radius": 22, "armor": 14.0,
+        "shield_ratio": 0.35, "xp": 80, "ammo": 0, "damage": 0.0,
+    },
+    "spectrum_station": {
+        "hp": 220.0, "speed": 0.0, "radius": 20, "armor": 10.0,
+        "shield_ratio": 0.30, "xp": 40, "ammo": 0, "damage": 0.0,
+    },
+    "ew_command": {
+        "hp": 210.0, "speed": 26.0, "radius": 18, "armor": 8.0,
+        "shield_ratio": 0.20, "xp": 35, "ammo": 0, "damage": 0.0,
+    },
+    "air_defense_radar": {
+        "hp": 200.0, "speed": 22.0, "radius": 18, "armor": 8.0,
+        "shield_ratio": 0.25, "xp": 35, "ammo": 0, "damage": 0.0,
+    },
+    "antirad_drone": {
+        "hp": 40.0, "speed": 230.0, "radius": 9, "armor": 2.0,
+        "shield_ratio": 0.0, "xp": 18, "ammo": 0, "damage": 0.0,
+    },
+    "swarm_control": {
+        "hp": 260.0, "speed": 28.0, "radius": 20, "armor": 10.0,
+        "shield_ratio": 0.30, "xp": 45, "ammo": 0, "damage": 0.0,
+    },
+    "suicide_drone": {
+        "hp": 18.0, "speed": 195.0, "radius": 7, "armor": 1.0,
+        "shield_ratio": 0.0, "xp": 5, "ammo": 0, "damage": 0.0,
+    },
+    "micro_recon": {
+        "hp": 14.0, "speed": 215.0, "radius": 6, "armor": 1.0,
+        "shield_ratio": 0.0, "xp": 4, "ammo": 0, "damage": 0.0,
+    },
+    "repair_squad": {
+        "hp": 160.0, "speed": 34.0, "radius": 16, "armor": 8.0,
+        "shield_ratio": 0.12, "xp": 25, "ammo": 0, "damage": 0.0,
+    },
+    "repair_drone": {
+        "hp": 60.0, "speed": 120.0, "radius": 9, "armor": 2.0,
+        "shield_ratio": 0.0, "xp": 15, "ammo": 0, "damage": 0.0,
+    },
+    # M11：地面侦察分队——低血量、非战斗，给 M11 报告链和地面侦察建制一个承载者
+    "ground_recon": {
+        "hp": 90.0, "speed": 32.0, "radius": 12, "armor": 5.0,
+        "shield_ratio": 0.10, "xp": 18, "ammo": 0, "damage": 0.0,
+    },
 })
 
 UNIT_COLORS = {
@@ -2973,6 +3799,14 @@ UNIT_COLORS = {
     # 后勤 / 建筑：青绿
     "supply_center": (126, 190, 158), "mobile_factory": (150, 200, 170),
     "command_center": (140, 190, 180),
+    # M6–M10：工程/频谱/防空/集群/抢修单位（保持敌方暖色底：工程=土黄，频谱=紫，防空=青，集群=橙）
+    "engineer_squad": (204, 178, 120), "minefield": (150, 140, 118),
+    "mobile_command": (188, 196, 160), "spectrum_station": (186, 146, 218),
+    "ew_command": (184, 132, 208), "air_defense_radar": (190, 206, 174),
+    "antirad_drone": (236, 140, 108), "swarm_control": (226, 162, 112),
+    "suicide_drone": (240, 128, 92), "micro_recon": (214, 188, 150),
+    "repair_squad": (132, 198, 168), "repair_drone": (146, 204, 182),
+    "ground_recon": (200, 176, 214),
 }
 
 UNIT_ROLE = {
@@ -2983,6 +3817,14 @@ UNIT_ROLE = {
     "supply_center": "logistics", "mobile_factory": "logistics",
     "command_center": "command",
     "fighter": "interceptor", "strike": "strike",
+    # M6–M10
+    "engineer_squad": "logistics", "minefield": "obstacle",
+    "mobile_command": "command", "spectrum_station": "sensor",
+    "ew_command": "ew", "air_defense_radar": "sensor",
+    "antirad_drone": "strike", "swarm_control": "command",
+    "suicide_drone": "strike", "micro_recon": "sensor",
+    "repair_squad": "logistics", "repair_drone": "logistics",
+    "ground_recon": "sensor",
 }
 
 # 事件档案：局内里程碑。首次触发时解锁，供档案库「事件」页与关联跳转使用。
@@ -3030,9 +3872,9 @@ EVENT_CFG = {
     "first": 45.0, "interval": (60.0, 100.0), "radius": 120.0, "ttl": 55.0,
     "spawn_dist": (520.0, 900.0),     # 信标刷新距离
     "max_active": 2,                  # 同时存在的信标上限
-    # 遗迹文件：靠近后持续停留一段时间才能拾取
+    # 打捞点（原“遗迹”）：靠近后持续停留 loot_time 秒完成打捞，再打开战利品选择界面
     "ruins": {
-        "max": 3, "first": 35.0, "interval": 55.0,
+        "max": 5, "first": 30.0, "interval": (35.0, 60.0),
         "spawn_dist": (900.0, 1500.0),
         "loot_range": 220.0, "loot_time": 6.0,
     },
@@ -3047,6 +3889,258 @@ EVENT_CFG = {
                      "desc": "免费改装件", "weight": 2},
         "infight": {"name": "敌方内讧", "color": (226, 150, 150),
                     "desc": "残骸与战利品", "weight": 2},
+    },
+}
+
+# ============================================================
+#  3.7.1 打捞点（原“遗迹”）
+#  数据参考 Starsector：
+#    data/campaign/procgen/salvage_entity_gen_data.csv（各站点的 drop_value / drop_random）
+#    data/campaign/procgen/drop_groups.csv（各掉落池权重）
+#    data/campaign/commodities.csv（资源基础价值，用于按价值换算数量）
+#  掉落规则：
+#    drop_value  = [(池, 基础价值目标)]：反复从池中按权重抽取，直到累计基础价值达到目标
+#    drop_random = [(池, 次数) 或 (池, 次数, 单次价值)]：
+#        两次数组：抽“次数”次，每次 1 件（次数可为小数，小数部分按概率多抽 1 次）
+#        三次数组：抽“次数”次，每次数量 = int(单次价值 × 倍率 × 0.5~1.5 / 物品基础价值)
+#    池 = [(kind, id, 权重)]：kind 为 res/core/item/weapon/lpc/blueprint/nothing；
+#        nothing 为“空”；已解锁的 blueprint 不再计入权重
+#    科研锁定的特殊武器/战机不进入打捞池
+#  scale：全局缩放（value 缩放数量/价值目标，roll 缩放抽取次数），便于整体增减产出
+#  heavy_bonus：舰上重型机械提高稀有物品出现权重（×(1+加成)）与按价值换算的数量
+#    （×(1+加成×qty)）；core_max：一次打捞最多出现的 AI 核心总数；intel：出母舰情报的概率
+# ============================================================
+_SALVAGE_LOCKED = {
+    "decree_railgun", "torrent_flak", "corona_lance", "nova_pulse_cannon",
+    "siege_hammer", "swarm_harvester", "lpc_nightowl", "lpc_calamity",
+}
+_SALVAGE_ALL_BP = ["bp_ballistics", "bp_energy", "bp_missiles", "bp_fighters", "bp_hullmods"]
+_SALVAGE_WEAPON_BP = ["bp_ballistics", "bp_energy", "bp_missiles"]
+_SALVAGE_COLONY_ITEMS = [
+    "synchrotron_core", "nanoforge_pristine", "nanoforge_corrupted", "mantle_bore",
+    "catalytic_core", "soil_nanites", "biofactory_embryo", "fullerene_spool",
+    "cryoarithmetic_engine",
+]
+
+
+def _salvage_cat(weight, kind, ids):
+    """把 Starsector 的“类别权重”均分给池内本作实际拥有的每个物品。"""
+    n = len(ids)
+    if n <= 0:
+        return []
+    w = float(weight) / n
+    return [(kind, i, w) for i in ids]
+
+
+def _salvage_weapon_ids(types, max_size=None):
+    out = []
+    for wid, spec in WEAPON_SPEC.items():
+        if wid in _SALVAGE_LOCKED:
+            continue
+        if spec.get("type") not in types:
+            continue
+        if max_size is not None and int(spec.get("size", 1)) > max_size:
+            continue
+        out.append(wid)
+    return out
+
+
+def _salvage_fighter_ids(low):
+    """low=True 取低阶战机（拦截机/战斗机/支援），False 取高阶（轰炸机/高阶战机）。"""
+    out = []
+    for lid, spec in LPC_CFG.items():
+        if lid in _SALVAGE_LOCKED:
+            continue
+        high = spec.get("role") == "bomber" or int(spec.get("op", 0)) >= 8
+        if high != low:
+            out.append(lid)
+    return out
+
+
+SALVAGE_CFG = {
+    "heavy_bonus": {"per": 50.0, "cap": 1.5, "qty": 0.5},
+    "scale": {"value": 1.0, "roll": 1.0},
+    "blueprints": {
+        "bp_ballistics": "blueprint_weapons.png",
+        "bp_energy": "blueprint_hightech.png",
+        "bp_missiles": "blueprint_missile.png",
+        "bp_fighters": "blueprint_fighter.png",
+        "bp_hullmods": "blueprint_industry.png",
+    },
+    # 资源基础价值（参考 commodities.csv，单位 CR）
+    "values": {
+        "supplies": 100.0, "fuel": 25.0, "heavymachinery": 150.0, "metal": 30.0,
+        "raremetals": 200.0, "volatiles": 250.0, "organics": 30.0, "ore": 10.0,
+        "rare": 75.0, "goods": 50.0, "luxurygoods": 100.0, "food": 20.0,
+        "drugs": 200.0, "heavyweapons": 500.0,
+    },
+    "ai_values": {"gamma": 15000.0, "beta": 45000.0, "alpha": 150000.0},
+    "item_value": 5000.0,
+    "groups": {
+        # ---- 殖民地资源（对应 drop_groups.csv 同名池）----
+        "basic": [("res", "metal", 20), ("res", "heavymachinery", 1),
+                  ("res", "supplies", 10), ("res", "fuel", 10)],
+        # goods：本作没有 lobster(2)/organs(2)，其权重并入 nothing（70+4=74）
+        "goods": [("nothing", "", 74), ("res", "goods", 20),
+                  ("res", "luxurygoods", 10), ("res", "food", 20),
+                  ("res", "drugs", 10), ("res", "heavyweapons", 10)],
+        "supply": [("res", "heavymachinery", 1), ("res", "supplies", 10),
+                   ("res", "fuel", 5), ("res", "raremetals", 1)],
+        "extended": [("nothing", "", 100), ("res", "heavymachinery", 10),
+                     ("res", "organics", 10), ("res", "volatiles", 10),
+                     ("res", "raremetals", 10)],
+        "machinery": [("res", "heavymachinery", 100), ("res", "raremetals", 20)],
+        "mining_station": [("res", "ore", 20), ("res", "rare", 10),
+                           ("res", "volatiles", 5), ("res", "heavymachinery", 10),
+                           ("res", "metal", 10), ("res", "raremetals", 5)],
+        "mining_bulk": [("nothing", "", 100), ("res", "ore", 20),
+                        ("res", "rare", 5), ("res", "metal", 10)],
+        "hab_bulk": [("nothing", "", 100), ("res", "food", 10),
+                     ("res", "organics", 10), ("res", "goods", 5)],
+        # ---- AI 核心（对应 ai_cores1/2/3）----
+        "ai_cores1": [("nothing", "", 100), ("core", "gamma", 5)],
+        "ai_cores2": [("nothing", "", 100), ("core", "gamma", 5), ("core", "beta", 2)],
+        "ai_cores3": [("nothing", "", 100), ("core", "alpha", 1),
+                      ("core", "beta", 2), ("core", "gamma", 5)],
+        # ---- 殖民地物品 ----
+        # rare_tech_low：本作未实现的 5 件物品（轨道聚变灯、等离子发动机、无人机复制器、
+        #   交易商全息套房、日冕传送门）各 10 权重，并入 nothing（1170+50=1220）
+        "rare_tech_low": [
+            ("nothing", "", 1220),
+            ("item", "synchrotron_core", 10), ("item", "nanoforge_pristine", 3),
+            ("item", "nanoforge_corrupted", 7), ("item", "mantle_bore", 10),
+            ("item", "catalytic_core", 10), ("item", "soil_nanites", 10),
+            ("item", "biofactory_embryo", 10), ("item", "fullerene_spool", 10),
+            ("item", "cryoarithmetic_engine", 10),
+        ],
+        # 母舰：参考 rare_tech_mothership（同步加速器/完整锻炉/催化核心），
+        #   并按要求补充损毁锻炉与其他殖民地物品；一次必出 1 件
+        "rare_tech_mothership": [("item", "nanoforge_pristine", 12),
+                                 ("item", "nanoforge_corrupted", 6),
+                                 ("item", "synchrotron_core", 8),
+                                 ("item", "catalytic_core", 8),
+                                 ("item", "mantle_bore", 8),
+                                 ("item", "soil_nanites", 8),
+                                 ("item", "biofactory_embryo", 8),
+                                 ("item", "fullerene_spool", 8),
+                                 ("item", "cryoarithmetic_engine", 8)],
+        # ---- 武器 / 战机：把类别权重均分给池内每个物品 ----
+        "weapons1": [("nothing", "", 350)]
+                    + _salvage_cat(100, "weapon", _salvage_weapon_ids({"BALLISTIC"}, 1))
+                    + _salvage_cat(100, "weapon", _salvage_weapon_ids({"MISSILE"}, 1))
+                    + _salvage_cat(100, "weapon", _salvage_weapon_ids({"ENERGY"}, 1))
+                    + _salvage_cat(50, "lpc", _salvage_fighter_ids(True)),
+        "weapons2": [("nothing", "", 400)]
+                    + _salvage_cat(100, "weapon", _salvage_weapon_ids({"BALLISTIC"}))
+                    + _salvage_cat(100, "weapon", _salvage_weapon_ids({"MISSILE"}))
+                    + _salvage_cat(100, "weapon", _salvage_weapon_ids({"ENERGY"}))
+                    + _salvage_cat(100, "lpc", _salvage_fighter_ids(False)),
+        # ---- 蓝图：ship_bp / package_bp 映射为本作 5 个科研蓝图（package 权重更小）----
+        "weapon_bp": [("nothing", "", 100)]
+                     + _salvage_cat(100, "blueprint", _SALVAGE_WEAPON_BP),
+        "fighter_bp": [("nothing", "", 100), ("blueprint", "bp_fighters", 100)],
+        "ship_bp": [("nothing", "", 100)]
+                   + _salvage_cat(100, "blueprint", _SALVAGE_ALL_BP),
+        "package_bp": [("nothing", "", 100)]
+                      + _salvage_cat(25, "blueprint", _SALVAGE_ALL_BP),
+        "blueprints_low": [("nothing", "", 1000)]
+                          + _salvage_cat(100, "blueprint", _SALVAGE_ALL_BP)
+                          + _salvage_cat(100, "blueprint", _SALVAGE_WEAPON_BP)
+                          + [("blueprint", "bp_fighters", 100)]
+                          + _salvage_cat(25, "blueprint", _SALVAGE_ALL_BP),
+        # ---- 本作替代“船体插件”的位置：
+        #   武器藏匿点/采矿站 → 极小概率补给/燃料/重型机械（cache_supply）
+        #   设备藏匿点/研究站 → 武器/LPC/AI核心/殖民地物品的小概率机会（equip_extra）----
+        "cache_supply": [("nothing", "", 100), ("res", "supplies", 4),
+                         ("res", "fuel", 3), ("res", "heavymachinery", 3)],
+        "equip_extra": [("nothing", "", 100)]
+                       + _salvage_cat(4, "weapon", _salvage_weapon_ids({"BALLISTIC", "MISSILE", "ENERGY"}))
+                       + _salvage_cat(2, "lpc", _salvage_fighter_ids(True) + _salvage_fighter_ids(False))
+                       + [("core", "gamma", 2)]
+                       + _salvage_cat(2, "item", _SALVAGE_COLONY_ITEMS),
+    },
+    "sites": {
+        "detector": {
+            "name": "人之领-探测器", "weight": 6, "color": (176, 160, 214),
+            "desc": "人之领无人勘探家族里最小、也最多的资源点。",
+            "core_max": 2,
+            "drop_value": [("basic", 5000)],
+            "drop_random": [("ai_cores1", 3), ("extended", 1, 3000)],
+        },
+        "survey_ship": {
+            "name": "人之领-勘探舰", "weight": 3, "color": (140, 196, 226),
+            "desc": "数量远少于探测器；数据核心常带有母舰情报。",
+            "intel": 0.30,
+            "drop_value": [("basic", 15000)],
+            "drop_random": [("ai_cores2", 5), ("ai_cores3", 1),
+                            ("extended", 3, 5000), ("rare_tech_low", 2)],
+        },
+        "survey_mothership": {
+            "name": "人之领-勘探母舰", "weight": 1, "color": (226, 186, 120),
+            "desc": "人之领勘探舰队的中枢舰体，可能留有完整的纳米锻炉。",
+            "drop_value": [("basic", 75000)],
+            "drop_random": [("ai_cores3", 5), ("extended", 5, 15000),
+                            ("rare_tech_mothership", 1)],
+        },
+        "supply_small": {
+            "name": "小型补给藏匿点", "weight": 4, "color": (156, 184, 142),
+            "desc": "小型补给藏匿点：少量补给、燃料与重型机械，极小概率有武器和稀有金属。",
+            "drop_value": [("supply", 3000)],
+            "drop_random": [("weapons1", 0.1)],
+        },
+        "supply_large": {
+            "name": "补给藏匿点", "weight": 3, "color": (132, 180, 120),
+            "desc": "放大了的小型补给藏匿点。",
+            "drop_value": [("supply", 8000)],
+            "drop_random": [("weapons1", 0.2)],
+        },
+        "weapon_small": {
+            "name": "小型武器藏匿点", "weight": 4, "color": (220, 150, 130),
+            "desc": "数量少了点，但里面可能正有你需要的武器、战机或蓝图。",
+            "drop_random": [("weapons1", 10), ("cache_supply", 2, 1000),
+                            ("weapon_bp", 1), ("fighter_bp", 1)],
+        },
+        "weapon_large": {
+            "name": "武器藏匿点", "weight": 3, "color": (226, 128, 110),
+            "desc": "更大的武器藏匿点，武器、战机LPC与蓝图都可能有。",
+            "drop_random": [("weapons2", 10), ("cache_supply", 3, 1000),
+                            ("weapon_bp", 3), ("fighter_bp", 3)],
+        },
+        "equip_small": {
+            "name": "小型设备藏匿点", "weight": 3, "color": (150, 200, 190),
+            "desc": "稀有金属、重型机械到AI核心与殖民地用设备都可能出现。",
+            "drop_value": [("machinery", 1500)],
+            "drop_random": [("equip_extra", 5), ("ship_bp", 1), ("package_bp", 1)],
+        },
+        "equip_large": {
+            "name": "设备藏匿点", "weight": 2, "color": (120, 190, 180),
+            "desc": "更大的藏匿点，更多的可能性。",
+            "drop_value": [("machinery", 5000)],
+            "drop_random": [("equip_extra", 10), ("ship_bp", 2), ("package_bp", 1)],
+        },
+        "habitat": {
+            "name": "轨道栖息地", "weight": 4, "color": (150, 210, 190),
+            "desc": "比较常见的资源点，能出大量货物。",
+            "drop_value": [("basic", 10000)],
+            "drop_random": [("goods", 5, 5000), ("hab_bulk", 1, 50000),
+                            ("ai_cores1", 2), ("ai_cores2", 2), ("ai_cores3", 1)],
+        },
+        "mining_station": {
+            "name": "采矿站", "weight": 4, "color": (200, 170, 130),
+            "desc": "概率出大量矿石、稀有矿石、金属与稀有金属，也有殖民地物品。",
+            "drop_value": [("basic", 5000)],
+            "drop_random": [("mining_station", 5, 3000), ("mining_bulk", 1, 150000),
+                            ("cache_supply", 3, 1000), ("rare_tech_low", 4),
+                            ("package_bp", 2)],
+        },
+        "research_station": {
+            "name": "研究站", "weight": 2, "color": (160, 170, 230),
+            "desc": "大量蓝图、武器、战机LPC、AI核心与殖民地用设备。",
+            "drop_value": [("basic", 8000)],
+            "drop_random": [("weapons2", 20), ("equip_extra", 5),
+                            ("blueprints_low", 10), ("rare_tech_low", 2),
+                            ("package_bp", 2), ("ai_cores3", 2)],
+        },
     },
 }
 
@@ -3192,7 +4286,7 @@ LPC_AI_CFG = {
     "launch_spread_radius": 34.0,
     "lpc_cooldown": 20.0,             # 单组整备时间（受整备加速修正）
     "drone": {"ram_dist": 10.0, "return_speed_mult": 0.4, "detonate_radius": 70.0},
-    "target": {"focus_range": 1800.0, "squad_memory": 1.5, "bomber_min_radius": 12},
+    "target": {"squad_memory": 1.5, "bomber_min_radius": 12},
 }
 
 # 玩家受击 / 掉落 / 分裂 / 弹体等战斗通用参数
@@ -3400,6 +4494,7 @@ def point_in_polygon(px, py, pts):
 
 KEYS = {
     "pause": pygame.K_SPACE, "flare": pygame.K_r, "shop": pygame.K_e,
+    "supply": pygame.K_n, "cr": pygame.K_n,
     "restart": pygame.K_r, "menu": pygame.K_m,
     "dev_panel": pygame.K_BACKQUOTE,
     "god": pygame.K_F1, "ohk": pygame.K_F2,
@@ -4288,6 +5383,9 @@ class Squad:
                     else:
                         lat = (i - (n - 1) * 0.5) * 85.0 * P.get(skey + "_lat", 1.0)
                         off = fwd * 60.0 * P.get(skey + "_fwd", 1.0) + side * lat
+                # 地面指挥受损：装甲合成营横向间距放大（玩家不看面板也能读出协同性）
+                off = fwd * off.dot(fwd) + side * off.dot(side) * getattr(
+                    e, "brigade_spread", 1.0)
                 out.append((e, self.anchor + off))
         return out
 
@@ -4443,6 +5541,18 @@ class Enemy(Entity):
         self.has_player_info = False
         self.last_known_pos = None
         self.info_timer = 0.0
+        # M1/M4：数据链状态与联合火力槽位（每帧/每秒由编制网络刷新）
+        self.link_quality = 1.0
+        self.link_state = "online"
+        self.link_detect_mult = 1.0
+        self.link_target_mult = 1.0
+        self.link_spread_mult = 1.0
+        self.link_spacing = 1.0
+        self.link_fire_cd_mult = 1.0
+        self.link_coord_mult = 1.0
+        self.joint_fire_slot = False
+        self.joint_fire_mult = 1.0
+        self.collapse_state = ""
         self.wander_target = None
         self.wander_timer = 0.0
 
@@ -4496,6 +5606,26 @@ class Enemy(Entity):
         self.slow_orig = None         # 减速前的原始速度
         self.combat_target = None     # 当前索敌结果：玩家 / 殖民地 / 巡逻舰
         self.target_timer = 0.0
+        # M6–M10 瞬态字段（不写入存档；读档后由机制重建）
+        self.last_damage_t = -999.0
+        self.radar_on = True
+        self.radar_switch_t = 0.0
+        self.harm_cd = 0.0
+        self.repair_target_id = 0
+        self.repair_done = 0
+        self.swarm_lost_t = 0.0
+        self.wreck_done = False
+        # M11：接触—报告—响应链（瞬态；读档后由机制重建）
+        self.m11_state = ""
+        self.m11_contact_t = 0.0
+        self.m11_report_t = 0.0
+        self.m11_report_total = 0.0
+        self.m11_report_grade = 0
+        self.m11_authorized = False
+        self.m11_retreat_t = 0.0
+        self.m11_return_t = 0.0
+        self.m11_report_cd = 0.0
+        self.m11_self_defense_until = 0.0
 
     def to_dict(self):
         return {
@@ -4754,6 +5884,68 @@ class EnemyMissile(Entity):
                 return
 
 
+class AntiRadDrone(Entity):
+    """M8 反辐射无人机：只追“开机”的雷达；目标关机后丢失制导并自毁。
+
+    side="player"：由玩家舰载机群放飞，追踪敌方防空雷达车；
+    side="enemy" ：由敌方防空雷达车放飞，追踪玩家被持续照射的辐射源。
+    """
+    def __init__(self, pos, side, target, damage, speed, life, hit_radius):
+        super().__init__(pos, 8)
+        self.side = side
+        self.target = target
+        self.damage = float(damage)
+        self.speed = float(speed)
+        self.life = float(life)
+        self.hit_radius = float(hit_radius)
+        self.lost_t = 0.0
+        self.t = 0.0
+        self.last_pos = Vector2(pos)
+        self.color = (240, 150, 96) if side == "enemy" else (140, 235, 220)
+
+    def _target_valid(self, game):
+        tgt = self.target
+        if tgt is None:
+            return False
+        if self.side == "player":
+            return (not getattr(tgt, "dead", False)
+                    and bool(getattr(tgt, "radar_on", False))
+                    and getattr(tgt, "kind", "") == "air_defense_radar")
+        # enemy HARM：玩家持续开火/雷达照射时才保持锁定
+        return (getattr(game.player, "hp", 0.0) > 0.0
+                and float(getattr(game, "emission", 0.0)) > 0.15)
+
+    def update(self, dt, game):
+        self.life -= dt
+        self.t += dt
+        if self.life <= 0.0:
+            self.dead = True
+            return
+        valid = self._target_valid(game)
+        if valid:
+            self.lost_t = 0.0
+            tgt_pos = self.target.pos.copy()
+            self.last_pos = tgt_pos
+        else:
+            self.lost_t += dt
+            tgt_pos = self.last_pos
+            if self.lost_t > 1.6:
+                self.dead = True
+                return
+        d = tgt_pos - self.pos
+        if d.length_squared() > 1.0:
+            self.pos += d.normalize() * self.speed * dt
+        if valid:
+            r = (getattr(self.target, "radius", 20.0) + self.hit_radius)
+            if self.pos.distance_to(self.target.pos) <= r:
+                if self.side == "player":
+                    game.damage_enemy(self.target, self.damage, by_player=True)
+                else:
+                    game.hurt_player(self.damage, from_pos=self.pos)
+                game.spawn_particles(self.pos, self.color, 12, speed=220, life=0.4)
+                self.dead = True
+
+
 class Beam(Entity):
     """持续/爆发光束实体。
 
@@ -4835,7 +6027,7 @@ PATROL_CFG = {
     "day_seconds": 1.5,                  # 1 天 = 1.5 秒（生成更快）
     "timer": (4.0, 8.0),                 # 生成计时器（天）：约 6–12 秒一支编队
     "patrol_days": (120.0, 160.0),       # 巡逻时长（天，持续时间更长）
-    "fuel_per_ship_tick": 0.25,          # 每艘在编巡逻舰每 30 秒消耗的燃料
+    "fuel_per_ship_tick": 100.0,         # 每艘在编巡逻舰每 30 秒消耗的燃料
     "points": {"small": (15, 25), "medium": (30, 45), "large": (50, 75)},
     # ---- 巡逻舰队编成：按总部等级给模板，再按工业完备度缩放 ----
     "doctrine": {
@@ -5161,6 +6353,25 @@ class Player:
         self.shield_regen = c["shield_regen"]
         self.shield_regen_delay = c["shield_regen_delay"]
         self.shield_regen_timer = 0.0
+        # ---- 战备值（CR）与后勤 ----
+        self.cr = CR_CFG["start"]
+        self.peak_timer = 0.0
+        self.supplies = int(CR_CFG["start_supplies"])
+        self.fuel = CR_CFG["fuel_start"]
+        self.fuel_max = CR_CFG["fuel_max"]
+        self.missile_ammo = CR_CFG["missile_max"]
+        self.missile_max = CR_CFG["missile_max"]
+        # 舰载机损失造成的整备速度临时下降（0~1），随时间衰减
+        self.wing_loss_penalty = 0.0
+        # 低战备故障：临时故障计时 / 战斗结束前永久离线
+        self.cr_weapon_faults = {}
+        self.cr_weapon_offline = set()
+        self.cr_engine_fault = 0.0
+        self.cr_engine_offline = False
+        self.cr_shield_fault = 0.0
+        self.cr_shield_offline = False
+        # 由 Game 每帧计算的外部航速倍率（CR、燃料、引擎故障）
+        self.external_speed_mult = 1.0
         self.armor = c["armor"]
         self.hurt_cd = 0.0
         self.gold = c["starting_gold"]
@@ -5224,15 +6435,23 @@ class Player:
             "flux_capacity": self.flux_capacity,
             "flux_dissipation": self.flux_dissipation,
             "flux_eff": 1.0,
+            "cr_peak_mult": 1.0, "cr_decay_mult": 1.0,
         }
         self.mounts = [dict(m) for m in MOUNT_CFG["initial"]]
         self.hullmods = []
         self.owned_weapons = {}
         self.owned_hullmods = []
+        # 玩家背包中的殖民地资源（与殖民地背包双向转移，不参与舰船装配）。
+        self.resource_cargo = {}
         self.max_op = MOUNT_CFG["start_op"]
         self.used_op = 0.0
         self.cannon_pierce = WEAPON_CFG["cannon_pierce"]
         self.mod_flags = {}
+        # 科研增益层（运行时由 Game 根据已完成科技同步，不进 base_attrs）
+        self.research_add = {}
+        self.research_mul = {}
+        # 模块化船坞的 +2 OP 已应用了多少；旧存档缺失时在 Game 同步阶段迁移
+        self.research_op_applied = 0
 
     # --------------------------------------------------------
     #  装配：属性基准层 + HullMod 修正层
@@ -5245,7 +6464,7 @@ class Player:
         self.recompute_stats()
 
     def recompute_stats(self):
-        """从基准属性出发，叠加全部 HullMod 修正，写回运行时字段。"""
+        """从基准属性出发，叠加 HullMod 修正与科研增益，写回运行时字段。"""
         add = {}
         mul = {}
         flags = {}
@@ -5260,16 +6479,93 @@ class Player:
                     mul[key] = mul.get(key, 1.0) * val
             for k, v in spec.get("flags", {}).items():
                 flags[k] = max(flags.get(k, 0.0), v)
+        r_add = getattr(self, "research_add", {}) or {}
+        r_mul = getattr(self, "research_mul", {}) or {}
         for key, base in self.base_attrs.items():
             if not hasattr(self, key):
                 continue
+            # 先叠加装配层，再叠加科研层；科研增减不会回写 base_attrs。
             val = (base + add.get(key, 0.0)) * mul.get(key, 1.0)
+            val = (val + r_add.get(key, 0.0)) * r_mul.get(key, 1.0)
             setattr(self, key, val)
         self.mod_flags = flags
         if self.hp > self.max_hp:
             self.hp = self.max_hp
         if self.shield > self.max_shield:
             self.shield = self.max_shield
+
+    # --------------------------------------------------------
+    #  战备值（CR）辅助方法
+    # --------------------------------------------------------
+    @staticmethod
+    def cr_modifiers(cr):
+        """按 CR 分区返回各项线性倍率。
+
+        70~100%：高战备增益；50~0%：低战备惩罚；50~70% 为中性区间。
+        """
+        cr = max(0.0, min(CR_CFG["max"], cr))
+        if cr >= 70.0:
+            t = (cr - 70.0) / 30.0
+            return {
+                "speed": 1.0 + 0.10 * t,
+                "damage_dealt": 1.0 + 0.10 * t,
+                "damage_taken": 1.0 - 0.10 * t,
+                "fighter_time": 1.0 - 0.10 * t,
+                "fighter_rate": 1.0 / (1.0 - 0.10 * t),
+            }
+        if cr <= 50.0:
+            t = (50.0 - cr) / 50.0
+            return {
+                "speed": 1.0 - 0.10 * t,
+                "damage_dealt": 1.0 - 0.10 * t,
+                "damage_taken": 1.0 + 0.10 * t,
+                "fighter_time": 1.0 + 0.10 * t,
+                "fighter_rate": 1.0 / (1.0 + 0.10 * t),
+            }
+        return {
+            "speed": 1.0, "damage_dealt": 1.0, "damage_taken": 1.0,
+            "fighter_time": 1.0, "fighter_rate": 1.0,
+        }
+
+    def shield_usable(self):
+        """CR 归零或护盾故障时，护盾不吸收伤害也不回充。"""
+        return (self.cr > 0.0 and self.cr_shield_fault <= 0.0
+                and not self.cr_shield_offline)
+
+    def weapon_offline(self, kind):
+        """武器是否因低战备临时/永久离线。"""
+        return (kind in self.cr_weapon_offline
+                or self.cr_weapon_faults.get(kind, 0.0) > 0.0)
+
+    def weapon_kinds(self):
+        """返回可以发生故障的武器键（保底武器 HVA 也包含在内）。"""
+        kinds = ["hva"]
+        kinds.extend(w.kind for w in self.ballistic_weapons)
+        if self.light_cannon is not None:
+            kinds.append("cannon")
+        if self.defense_laser is not None:
+            kinds.append("defense_laser")
+        return list(dict.fromkeys(kinds))
+
+    def max_peak_time(self):
+        return max(1.0, CR_CFG["peak_time"] * getattr(self, "cr_peak_mult", 1.0))
+
+    def fighter_readiness_rate(self):
+        """CR 与战损共同决定的整备速度倍率；CR 为 0 时立即冻结。"""
+        if self.cr <= 0.0:
+            return 0.0
+        rate = self.cr_modifiers(self.cr)["fighter_rate"]
+        rate *= max(0.0, 1.0 - max(0.0, self.wing_loss_penalty))
+        return max(CR_CFG["wing_min_rate"], rate)
+
+    def clear_cr_faults(self):
+        """战斗结束时清除本场战斗造成的故障（结构损伤保留）。"""
+        self.cr_weapon_faults.clear()
+        self.cr_engine_fault = 0.0
+        self.cr_shield_fault = 0.0
+        self.cr_weapon_offline.clear()
+        self.cr_engine_offline = False
+        self.cr_shield_offline = False
 
     def add_weapon(self, kind):
         """武器可无限购买/囤积。"""
@@ -5389,7 +6685,7 @@ class Player:
         """普通操控：即时速度、即时朝向、松开立即停，无惯性无漂移。"""
         if thrust.length_squared() > 0:
             d = thrust.normalize()
-            self.velocity = d * self.speed * self.speed_mult
+            self.velocity = d * self.speed * self.speed_mult * self.external_speed_mult
             self.facing = d.copy()
             self.angular_velocity = 0.0
             self.thrust_level = 1.0
@@ -5442,9 +6738,9 @@ class Player:
         f = self.facing.normalize() if self.facing.length_squared() > 0 else Vector2(1, 0)
         vf = self.velocity.dot(f)
         vlat = self.velocity - f * vf
-        max_f = self.speed * self.speed_mult * m["max_forward_mult"]
-        max_b = self.speed * self.speed_mult * m["max_backward_mult"]
-        max_l = self.speed * self.speed_mult * m["max_lateral_mult"]
+        max_f = self.speed * self.speed_mult * self.external_speed_mult * m["max_forward_mult"]
+        max_b = self.speed * self.speed_mult * self.external_speed_mult * m["max_backward_mult"]
+        max_l = self.speed * self.speed_mult * self.external_speed_mult * m["max_lateral_mult"]
         vf = max(-max_b, min(max_f, vf))
         if vlat.length_squared() > max_l * max_l:
             vlat.scale_to_length(max_l)
@@ -5489,6 +6785,17 @@ class Player:
             "hp": self.hp, "max_hp": self.max_hp,
             "shield": self.shield, "max_shield": self.max_shield,
             "shield_regen": self.shield_regen, "armor": self.armor,
+            "cr": self.cr, "peak_timer": self.peak_timer,
+            "supplies": self.supplies,
+            "fuel": self.fuel, "fuel_max": self.fuel_max,
+            "missile_ammo": self.missile_ammo, "missile_max": self.missile_max,
+            "wing_loss_penalty": self.wing_loss_penalty,
+            "cr_weapon_faults": dict(self.cr_weapon_faults),
+            "cr_weapon_offline": sorted(self.cr_weapon_offline),
+            "cr_engine_fault": self.cr_engine_fault,
+            "cr_engine_offline": self.cr_engine_offline,
+            "cr_shield_fault": self.cr_shield_fault,
+            "cr_shield_offline": self.cr_shield_offline,
             "gold": self.gold, "speed": self.speed, "damage": self.damage,
             "attack_cd": self.attack_cd, "proj_count": self.proj_count,
             "pierce": self.pierce, "orb_count": self.orb_count,
@@ -5519,9 +6826,13 @@ class Player:
             "control_mode": self.control_mode,
             "owned_weapons": self.owned_weapons,
             "owned_hullmods": self.owned_hullmods,
+            "resource_cargo": {k: int(v) for k, v in self.resource_cargo.items()
+                               if int(v) > 0},
             "mounts": [dict(m) for m in self.mounts],
             "hullmods": list(self.hullmods),
             "max_op": self.max_op,
+            # 模块化船坞 OP 的已应用值；None 表示来自旧存档，Game 首次同步时迁移
+            "research_op_applied": getattr(self, "research_op_applied", None),
             "base_attrs": self.base_attrs,
         }
 
@@ -5531,6 +6842,25 @@ class Player:
         self.shield = d.get("shield", 0.0); self.max_shield = d.get("max_shield", 0.0)
         self.shield_regen = d.get("shield_regen", 0.0)
         self.armor = d.get("armor", 0.0)
+        # ---- 战备值（旧存档缺失时按满战备处理）----
+        self.cr = max(0.0, min(CR_CFG["max"], float(d.get("cr", CR_CFG["start"]))))
+        self.peak_timer = max(0.0, float(d.get("peak_timer", 0.0)))
+        self.supplies = max(0, int(d.get("supplies", CR_CFG["start_supplies"])))
+        self.fuel_max = max(1.0, float(d.get("fuel_max", CR_CFG["fuel_max"])))
+        self.fuel = max(0.0, min(self.fuel_max,
+                                float(d.get("fuel", CR_CFG["fuel_start"]))))
+        self.missile_max = max(0.0, float(d.get("missile_max", CR_CFG["missile_max"])))
+        self.missile_ammo = max(0.0, min(self.missile_max,
+                                         float(d.get("missile_ammo", self.missile_max))))
+        self.wing_loss_penalty = max(0.0, min(1.0, float(d.get("wing_loss_penalty", 0.0))))
+        faults = d.get("cr_weapon_faults") or {}
+        self.cr_weapon_faults = {str(k): max(0.0, float(v)) for k, v in faults.items()} \
+            if isinstance(faults, dict) else {}
+        self.cr_weapon_offline = set(str(k) for k in (d.get("cr_weapon_offline") or []))
+        self.cr_engine_fault = max(0.0, float(d.get("cr_engine_fault", 0.0)))
+        self.cr_engine_offline = bool(d.get("cr_engine_offline", False))
+        self.cr_shield_fault = max(0.0, float(d.get("cr_shield_fault", 0.0)))
+        self.cr_shield_offline = bool(d.get("cr_shield_offline", False))
         self.gold = d.get("gold", 0)
         self.speed = d["speed"]; self.damage = d["damage"]
         self.attack_cd = d["attack_cd"]; self.proj_count = d["proj_count"]
@@ -5566,8 +6896,15 @@ class Player:
         # ---- 装配数据 ----
         self.owned_weapons = dict(d.get("owned_weapons", {}))
         self.owned_hullmods = list(d.get("owned_hullmods", []))
+        self.resource_cargo = {}
+        for rid, n in (d.get("resource_cargo") or {}).items():
+            if rid in COLONY_RES_CFG and int(float(n)) > 0:
+                self.resource_cargo[rid] = int(float(n))
         self.hullmods = list(d.get("hullmods", []))
         self.max_op = d.get("max_op", MOUNT_CFG["start_op"])
+        # 旧存档没有该字段：保留 None，让 Game 在读取 research 后按旧版已加过
+        # 模块化船坞 +2 的既成事实迁移，避免重复加 OP。
+        self.research_op_applied = d.get("research_op_applied", None)
         self.cannon_pierce = d.get("cannon_pierce", WEAPON_CFG["cannon_pierce"])
         ba = d.get("base_attrs") or {}
         for k, v in ba.items():
@@ -5599,6 +6936,7 @@ class Player:
         self.recalc_op()
         self.recompute_stats()
         self.rebuild_weapons_from_mounts()
+        self.peak_timer = min(self.peak_timer, self.max_peak_time())
 
     def _migrate_mounts(self, d):
         """旧存档（无 mounts）迁移：把已有武器塞进默认槽位。"""
@@ -5669,9 +7007,10 @@ def shop_production_time(item, level=0):
                  cfg["min_time"], cfg["max_time"])
 
 
-def _mk_shop(item_id, price, maxlv, kind, apply, category, growth=1.0):
+def _mk_shop(item_id, price, maxlv, kind, apply, category, growth=1.0, blueprint=None):
     item = {"id": item_id, "price": price, "max": maxlv, "kind": kind,
-            "apply": apply, "category": category, "growth": growth}
+            "apply": apply, "category": category, "growth": growth,
+            "blueprint": blueprint}
     item["time"] = shop_production_time(item)
     return item
 
@@ -5732,6 +7071,8 @@ SHOP_CFG = {
         _mk_shop("hm_overload_power", 260, 1, "hullmod", _add_hullmod("hm_overload_power"), "改装"),
         _mk_shop("hm_pd_ai", 200, 1, "hullmod", _add_hullmod("hm_pd_ai"), "改装"),
         _mk_shop("hm_armored_mounts", 210, 1, "hullmod", _add_hullmod("hm_armored_mounts"), "改装"),
+        _mk_shop("hm_hardened_subsystems", 220, 1, "hullmod",
+                 _add_hullmod("hm_hardened_subsystems"), "改装"),
         _mk_shop("op_up", 400, 99, "container", _add_op, "改装", growth=1.45),
         _mk_shop("mount_ballistic", 600, 99, "container",
                  _add_mount("BALLISTIC", 2), "改装", growth=1.55),
@@ -5795,6 +7136,27 @@ SHOP_CFG = {
                  lambda p: p.bump("lpc_damage_mult", mul=1.22), "战机"),
         _mk_shop("lpc_cd", 35, 5, "upgrade",
                  lambda p: p.bump("lpc_cooldown_mult", mul=0.85), "战机"),
+        # ---------------- 科研蓝图解锁装备 ----------------
+        _mk_shop("decree_railgun", 420, 3, "weapon",
+                 _add_weapon("decree_railgun"), "弹道", blueprint="bp_ballistics"),
+        _mk_shop("torrent_flak", 380, 3, "weapon",
+                 _add_weapon("torrent_flak"), "弹道", blueprint="bp_ballistics"),
+        _mk_shop("corona_lance", 520, 3, "weapon",
+                 _add_weapon("corona_lance"), "能量", blueprint="bp_energy"),
+        _mk_shop("nova_pulse_cannon", 460, 3, "weapon",
+                 _add_weapon("nova_pulse_cannon"), "能量", blueprint="bp_energy"),
+        _mk_shop("siege_hammer", 520, 3, "weapon",
+                 _add_weapon("siege_hammer"), "导弹", blueprint="bp_missiles"),
+        _mk_shop("swarm_harvester", 480, 3, "weapon",
+                 _add_weapon("swarm_harvester"), "导弹", blueprint="bp_missiles"),
+        _mk_shop("lpc_nightowl", 380, 3, "weapon",
+                 _add_weapon("lpc_nightowl"), "战斗机", blueprint="bp_fighters"),
+        _mk_shop("lpc_calamity", 520, 3, "weapon",
+                 _add_weapon("lpc_calamity"), "轰炸机", blueprint="bp_fighters"),
+        _mk_shop("hm_phase_shield", 380, 1, "hullmod",
+                 _add_hullmod("hm_phase_shield"), "改装", blueprint="bp_hullmods"),
+        _mk_shop("hm_fire_net", 420, 1, "hullmod",
+                 _add_hullmod("hm_fire_net"), "改装", blueprint="bp_hullmods"),
         # ---------------- 后勤 ----------------
         _mk_shop("defense_laser", 30, 3, "weapon", _add_weapon("defense_laser"), "后勤"),
         _mk_shop("radar_range", 8, 5, "upgrade",
@@ -6213,6 +7575,14 @@ class Colony:
                          "missing": list(st.get("missing") or [])}
                 if "variants" in st:
                     entry["variants"] = [float(v) for v in (st.get("variants") or [])]
+                if "processing" in st:
+                    entry["processing"] = bool(st.get("processing"))
+                for key in ("batches", "max_batches"):
+                    if key in st:
+                        entry[key] = float(st.get(key) or 0.0)
+                for key in ("produced", "consumed"):
+                    if isinstance(st.get(key), dict):
+                        entry[key] = {str(k): float(v) for k, v in st[key].items()}
                 c.production[fid] = entry
         c.famine = bool(d.get("famine", False))
         c.unrest = bool(d.get("unrest", False))
@@ -6385,6 +7755,7 @@ COLONY_INDUSTRY_COLOR = {
     "light_industry": (128, 154, 178),
     "spaceport": (116, 172, 208),
     "fuel_production": (128, 158, 188),
+    "laboratory": (128, 196, 196),
     "patrol": (134, 182, 152),
     "ground_defense": (182, 170, 120),
     "station": (140, 190, 214),
@@ -6392,14 +7763,14 @@ COLONY_INDUSTRY_COLOR = {
 
 COLONY_FACILITY_ORDER = (
     "farming", "mining", "refining", "heavy_industry",
-    "light_industry", "fuel_production", "spaceport", "patrol",
+    "light_industry", "fuel_production", "laboratory", "spaceport", "patrol",
     "ground_defense", "shelter", "reserve", "bunker_agri", "silo",
     "backup_cmd", "dead_hand", "nuclear_factory", "launcher_garage",
 )
 
 # 城区型设施：贴着城区布置；其余为外场型，按环逐层外扩
 COLONY_CITY_FIDS = (
-    "light_industry", "heavy_industry", "refining", "spaceport",
+    "light_industry", "heavy_industry", "refining", "laboratory", "spaceport",
     "shelter", "reserve", "backup_cmd",
 )
 
@@ -6603,6 +7974,7 @@ class Console:
         ("event", "", "event [种类]", "在附近触发随机 / 指定世界事件", "世界", "eventkind"),
         ("raid", "", "raid [殖民地序号]", "对殖民地发起围剿（默认第一个）", "世界", "int"),
         ("radar", "scan", "radar [status|contacts|refresh|speed <倍率>]", "雷达扫描状态、接触缓存、强制刷新与转速倍率", "世界", "radarsub"),
+        ("brigade", "bg", "brigade [hit <设施>|unit <单位> [数量]|reset]", "查看/调试双线合成化编制系数与设施状态", "世界", ""),
 
         ("production", "prod/queue/factory", "production [list|finish [数量]|clear|speed <倍率>|add <商品> [数量]]", "查看 / 控制生产队列；add 为调试免费下单", "生产", "prodsub"),
         ("construct", "build/construction", "construct [list|finish [数量]|clear|speed <倍率>|start <设施> [序号]]", "查看 / 控制殖民地施工队列；start 按正常规则下达订单", "生产", "constructsub"),
@@ -6613,7 +7985,6 @@ class Console:
         ("pop", "population", "pop <值|+值|-值> [序号]", "设置 / 增减殖民地人口（无序号时作用于全部），影响居住区与小聚落", "殖民地", "num"),
         ("facility", "fac", "facility <设施> [等级] [序号]", "批量设置设施等级（默认满级）", "殖民地", "facility"),
         ("items", "colitems", "items", "解锁全部殖民地物品与 AI 核心", "殖民地", ""),
-        ("research", "rp", "research", "研究点 +9999 并解锁全部研究项", "殖民地", ""),
         ("unlock", "", "unlock [档案分类]", "解锁档案（默认全部分类全条目）", "殖民地", "archive"),
 
         ("weapon", "wpn", "weapon <武器> [数量]", "把武器加入库存（默认 +1）", "装配", "weapon"),
@@ -6621,7 +7992,7 @@ class Console:
         ("lpc", "", "lpc <机型> [数量]", "把舰载机加入库存（默认 +1）", "装配", "lpc"),
         ("fit", "autofit", "fit", "自动把库存武器装进空槽", "装配", ""),
 
-        ("open", "ui", "open <production|refit|colony|inventory|database|menu>", "打开指定界面（shop 为生产终端兼容别名）", "界面", "screen"),
+        ("open", "ui", "open <production|refit|colony|inventory|research|database|menu>", "打开指定界面（shop 为生产终端兼容别名）", "界面", "screen"),
         ("theme", "", "theme <mist|amber|violet>", "切换配色主题", "界面", "theme"),
         ("scale", "uiscale", "scale [0.8-1.6|next]", "设置 / 循环 UI 缩放", "界面", "scale"),
         ("crt", "", "crt [on|off]", "切换 CRT 扫描线", "界面", "bool"),
@@ -7151,6 +8522,112 @@ class Console:
             getattr(g, "construction_speed", 1.0)))
         if ph.get("note"):
             self.dim("阶段说明：" + ph["note"])
+
+    def c_brigade(self, args):
+        """观测入口：系数、设施、编制单位战损；也可用于预训练压测。"""
+        g = self.g
+        if args:
+            sub = args[0].lower()
+            if sub in ("hit", "break") and len(args) >= 2:
+                fids = [x.strip() for x in args[1].split(",") if x.strip()]
+                n = 0
+                for b in g.brigade_bases_alive():
+                    fac = getattr(b, "base_fac", {}) or {}
+                    for fid in fids:
+                        if fid in ENEMY_BRIGADE_CFG["facility_names"] and int(fac.get(fid, 1)):
+                            fac[fid] = 0; n += 1
+                    b.base_fac = fac
+                g._brigade_cache = None
+                self.out("已摧毁 %d 个设施实例：%s" % (n, ", ".join(fids)))
+                return
+            if sub in ("unit", "loss") and len(args) >= 2:
+                kind = args[1]
+                n = self._int(args[2], 1) if len(args) >= 3 else 1
+                lost = getattr(g, "brigade_lost", None) or {}
+                lost[kind] = int(lost.get(kind, 0)) + max(1, n)
+                g.brigade_lost = lost
+                g._brigade_cache = None
+                self.out("已记入 %s 战损 %d（用于压测编制系数）" % (kind, max(1, n)))
+                return
+            if sub == "reset":
+                for b in g.brigade_bases_alive():
+                    fac = getattr(b, "base_fac", {}) or {}
+                    for fid in ENEMY_BRIGADE_CFG["facility_names"]:
+                        fac[fid] = 1
+                    b.base_fac = fac
+                g.brigade_lost = {}
+                g._brigade_cache = None
+                self.out("已恢复全部设施与编制战损")
+                return
+        self.accent("── 双线合成化编制 ──")
+        bc = g.enemy_brigade_coeffs()
+        for k in ENEMY_BRIGADE_CFG["components"]:
+            self.out("  %-22s %.3f" % (k, bc.get(k, 1.0)))
+        self.out("  战备系数 %.3f   空天装订散布 ×%.2f   地面装订散布 ×%.2f" % (
+            g.enemy_readiness(), g.brigade_air_precision(), g.brigade_ground_precision()))
+        prof = g.brigade_air_wing_profile()
+        self.out("  舰载机营：侦察补位 +%d  攻击权重 ×%.2f  护航权重 ×%.2f  波次 ×%.2f" % (
+            prof["extra_recon"], prof["strike_weight_mult"], prof["fighter_weight_mult"],
+            prof["wave_scale"]))
+        self.out("  出击间隔 ×%.2f  重建速度 ×%.2f  编队间距 ×%.2f  盘旋速度 ×%.2f" % (
+            prof["launch_cd_mult"], prof["rebuild_speed_mult"],
+            prof["spacing_mult"], prof["orbit_speed_mult"]))
+        ls = getattr(g, "link_summary", {}) or {}
+        self.out("  M1 链路 在线=%d 降级=%d 失联=%d 平均质量=%.2f" % (
+            int(ls.get("online", 0)), int(ls.get("degraded", 0)),
+            int(ls.get("lost", 0)), float(ls.get("avg", 1.0))))
+        r = g._brigade_reserve_state()
+        self.out("  M2 预备队 池=%.1f 待投入=%d 已投入=%d" % (
+            float(r.get("pool", 0.0)), len(r.get("pending", [])),
+            int(r.get("spawned", 0))))
+        self.out("  M3 溃散 装甲=%s 舰载机=%s" % (
+            g.brigade_collapse.get("armor", "ok"),
+            g.brigade_collapse.get("air", "ok")))
+        jf = g.joint_fire_info
+        self.out("  M4 联合火力 在线=%s 质量=%.2f 槽位=%d/%d" % (
+            jf.get("online"), float(jf.get("quality", 0.0)),
+            int(jf.get("capacity", 0)), int(jf.get("total", 0))))
+        self.out("  M5 核授权 ×%.2f 发射间隔 ×%.2f 散布 ×%.2f" % (
+            g.brigade_nuclear_auth(), g.brigade_nuclear_launch_mult(),
+            g.brigade_nuclear_spread_mult()))
+        spec = getattr(g, "spectrum_info", {}) or {}
+        self.out("  M6 工程 %.2f  雷区=%d  机动指挥=%s" % (
+            g.enemy_engineering_full(),
+            len(g._warfare_units(ENEMY_WARFARE_CFG["engineering"]["obstacle_kind"])),
+            (getattr(g, "enemy_engineering", {}) or {}).get("command", {}).get("phase", "idle")))
+        self.out("  M7 频谱 敌=%.2f 玩家=%.2f 优势=%+.2f 链路×%.2f 侦察×%.2f" % (
+            float(spec.get("enemy_power", 0.0)), float(spec.get("player_power", 0.0)),
+            float(spec.get("advantage", 0.0)),
+            float(spec.get("enemy_link_mult", 1.0)),
+            float(spec.get("enemy_recon_mult", 1.0))))
+        radars = g._warfare_units(ENEMY_WARFARE_CFG["air_defense"]["radar_kind"])
+        self.out("  M8 防空雷达 开机=%d/%d  反辐射无人机=%d" % (
+            sum(1 for r in radars if getattr(r, "radar_on", True)),
+            len(radars), len(getattr(g, "antirad_drones", []))))
+        self.out("  M9 蜂群控制=%d 自杀蜂群=%d 微型侦察=%d" % (
+            g.brigade_alive_of(ENEMY_WARFARE_CFG["swarm"]["control_kind"]),
+            g.brigade_alive_of(ENEMY_WARFARE_CFG["swarm"]["swarm_kind"]),
+            g.brigade_alive_of(ENEMY_WARFARE_CFG["swarm"]["micro_kind"])))
+        self.out("  M10 抢修队=%d 维修无人机=%d 残骸=%d" % (
+            g.brigade_alive_of(ENEMY_WARFARE_CFG["repair"]["ground_kind"]),
+            g.brigade_alive_of(ENEMY_WARFARE_CFG["repair"]["air_kind"]),
+            len(getattr(g, "wrecks", []))))
+        intel = getattr(g, "m11_intel", {}) or {}
+        gi = (intel.get("ground") or {}).get("grade", 0)
+        ai = (intel.get("air") or {}).get("grade", 0)
+        m11_states = {}
+        for e in g.enemies:
+            st = getattr(e, "m11_state", "") or "IDLE"
+            m11_states[st] = m11_states.get(st, 0) + 1
+        self.out("  M11 接触报告=%d 地面等级=%d 空中等级=%d 接触=%d 报告=%d 返回=%d 交战=%d 自主=%d" % (
+            int(getattr(g, "m11_report_count", 0)), int(gi), int(ai),
+            int(m11_states.get("CONTACT", 0)), int(m11_states.get("REPORTING", 0)),
+            int(m11_states.get("RETURNING", 0)), int(m11_states.get("ENGAGE", 0)),
+            int(m11_states.get("AUTONOMOUS", 0))))
+        facs = g.brigade_facilities()
+        self.dim("设施：" + "  ".join("%s=%.0f" % (k, facs.get(k, 0))
+                                      for k in ENEMY_BRIGADE_CFG["facility_names"]))
+        self.dim("用法：brigade hit <radar,comms,...> | brigade unit <kind> [n] | brigade reset")
 
     def c_stats(self, args):
         p = self.g.player
@@ -8131,15 +9608,6 @@ class Console:
         self.ok("已解锁 %d 件殖民地物品、%d 种 AI 核心。" % (
             len(g.colony_items), len(g.ai_cores)))
 
-    def c_research(self, args):
-        g = self.g
-        g.load_research()
-        g.rp += 9999
-        g.unlocks.update(item["id"] for item in RESEARCH_CFG["items"])
-        g.save_research()
-        self.ok("研究点 = %d，已解锁全部 %d 项研究。" % (
-            g.rp, len(RESEARCH_CFG["items"])))
-
     def c_unlock(self, args):
         g = self.g
         entries = g.archive_entries()
@@ -8265,7 +9733,7 @@ class Console:
     def c_open(self, args):
         g = self.g
         if not args:
-            self.err("用法：open <production|refit|colony|inventory|database|menu>")
+            self.err("用法：open <production|refit|colony|inventory|research|database|menu>")
             return
         name = args[0].lower()
         if name in ("production", "prod", "factory", "queue"):
@@ -8283,7 +9751,8 @@ class Console:
             self.err("需要先处于游戏状态（当前 %s）。" % g.state)
             return
         fns = {"shop": g.open_shop, "refit": g.open_refit,
-               "colony": g.open_colony, "inventory": g.open_inventory}
+               "colony": g.open_colony, "inventory": g.open_inventory,
+               "research": g.open_research}
         fn = fns.get(name)
         if fn is None:
             self.err("未知界面：%s" % name)
@@ -8548,7 +10017,7 @@ class Game:
             "虚警", "误报",
         )),
         ("档案", (
-            "档案", "文件", "遗迹", "数据库", "日志", "情报", "归档", "未读",
+            "档案", "文件", "遗迹", "数据库", "日志", "情报", "归档", "未读", "打捞",
         )),
         ("系统", (
             "存档", "设置", "控制台", "暂停", "调试", "上帝模式", "秒杀",
@@ -8557,7 +10026,7 @@ class Game:
         ("战斗", (
             "敌方", "敌", "威胁", "警戒", "拦截", "来袭", "击毁", "击落",
             "Boss", "旗舰", "小队", "防线", "战区", "猎杀", "封锁", "编队",
-            "登舰", "集火", "技能", "舰队", "接触", "打击", "航母",
+            "舰队", "接触", "打击", "航母",
             "巡洋舰", "驱逐舰", "护卫舰", "防御圈", "补给中心", "移动工厂",
             "数据节点", "预警机", "精英单位", "无人机群", "战机槽",
             "放飞", "仍在整备", "幅能过载", "OVERLOAD", "反辐射",
@@ -8677,9 +10146,12 @@ class Game:
         self._hover_key = None
         self._hp_alarm = 3
         self._hvt_seen = set()
+        self._run_live = False
         self.reset_world()
 
     def reset_world(self):
+        # 新生成的世界只是“菜单预览/待开局”状态，不是真实进度，绝不能写进存档
+        self._run_live = False
         self.player = Player((0, 0))
         self.player.control_mode = getattr(self, "control_mode", "ship")
         self.enemies = []; self.projectiles = []; self.gems = []
@@ -8687,7 +10159,45 @@ class Game:
         self.particles = []; self.orb_positions = []
         self.flares = []; self.enemy_missiles = []; self.frags = []; self.ricochets = []
         self.time = 0.0; self.kills = 0; self.spawn_timer = 5.0
+        # 双线合成化编制：单位战损账本 + 系数缓存（设施状态在 base_fac 中）
+        self.brigade_lost = {}
+        self._brigade_cache = None
+        # M1–M5 瞬态：预备队池 / 溃散与整编计时 / 联合火力分配
+        self.brigade_reserve = {
+            "pool": float(ENEMY_BRIGADE_NET_CFG["reserve"]["initial_pool"]),
+            "pending": [], "spawned": 0,
+        }
+        self.brigade_collapse = {"armor": "ok", "air": "ok"}
+        self.brigade_regroup = {"armor": 0.0, "air": 0.0}
+        self.joint_fire_info = {
+            "online": True, "quality": 1.0, "capacity": 0, "total": 0,
+            "recon": 1.0, "command": 1.0,
+        }
+        self.link_summary = {"online": 0, "degraded": 0, "lost": 0, "avg": 1.0}
+        # M6–M10 瞬态：工程阵地 / 频谱 / 机动指挥 / 反辐射无人机 / 残骸
+        self.enemy_engineering = {"obstacle_t": 0.0,
+                                  "command": {"phase": "idle", "timer": 0.0}}
+        self.spectrum_info = {"enemy": 0.0, "player": 1.0, "advantage": 0.0,
+                              "enemy_link_mult": 1.0, "enemy_recon_mult": 1.0,
+                              "player_recon_mult": 1.0}
+        self.player_harm_cd = 0.0
+        self.antirad_drones = []
+        self.wrecks = []
+        self._warfare_spectrum_t = -1.0
+        self._warfare_salvage_t = 0.0
+        self._joint_next_at = -1.0
         self._go_cache = None
+        # M11：按线的上级报告/授权（瞬态，读档后重新积累）
+        self.m11_intel = {"ground": None, "air": None}
+        self.m11_sources = {"ground": {}, "air": {}}
+        self.m11_last_report = None
+        self.m11_report_count = 0
+        self.m11_active = False
+        self.m11_reserve_alert_until = 0.0
+        self.m11_radar_alert_until = 0.0
+        self.m11_nuclear_alert_until = 0.0
+        self.m11_joint_alert_until = 0.0
+        self.m11_early_collapse = {"armor": 0.0, "air": 0.0}
         self.next_boss_time = BALANCE["boss_interval"]
         self.next_awacs_time = BALANCE["awacs_first_time"]
         self.next_data_node_time = BALANCE["data_node_first_time"]
@@ -8711,6 +10221,37 @@ class Game:
         self.production_queue = []
         self.production_speed = 1.0
         self.construction_speed = 1.0
+        # ---- 科研（单局内，全局共享数据 + 统一研究队列）----
+        self.research_data = 0.0
+        self.research_done = set()
+        self.research_queue = []
+        # nid -> 已投入的剩余时间。研究中项目被移除后进入这里，不返还数据；
+        # 再次入队沿用进度，不再扣数据。
+        self.research_paused = {}
+        self.research_auto = True       # 新局默认启用；只推进已排好的队列
+        self.research_running = True
+        self.research_sel = "standard"
+        self.research_tab = RESEARCH_NODES.get("standard", {}).get("tab", "applied")
+        self.research_scroll = 0
+        self.research_queue_scroll = 0
+        self.research_search = ""
+        self.research_search_focus = False
+        self._research_text_echo = None
+        self._research_drag = None
+        self._research_last_click = (None, 0)
+        self._research_sync_key = None
+        self.research_node_rects = []
+        self.research_queue_rects = []
+        self.research_queue_remove_rects = []
+        self.research_tab_rects = []
+        self.research_list_rects = []
+        self.research_btn_rect = pygame.Rect(0, 0, 0, 0)
+        self.research_close_rect = pygame.Rect(0, 0, 0, 0)
+        self.research_search_rect = pygame.Rect(0, 0, 0, 0)
+        self.research_auto_rect = pygame.Rect(0, 0, 0, 0)
+        self.research_continue_rect = pygame.Rect(0, 0, 0, 0)
+        self.research_queue_left_rect = pygame.Rect(0, 0, 0, 0)
+        self.research_queue_right_rect = pygame.Rect(0, 0, 0, 0)
         # 空间网格（每帧重建）
         self._enemy_grid = SpatialGrid(BALANCE["data_link_cell_size"])
 
@@ -8738,11 +10279,17 @@ class Game:
         }
         self.ruins = []
         self.ruin_timer = EVENT_CFG["ruins"]["first"]
+        self.salvage = None
         self.arty_shells = []
         self.squad_targets = {}
         self.squad_leaders = {}
         self.marked_targets = {}
         self.player_last_fire = None
+        self.cr_combat_timer = 0.0
+        self.cr_in_combat = False
+        self.cr_fault_timer = 0.0
+        self.cr_perm_timer = 0.0
+        self._missile_warn_t = -99.0
         self.colony_items = []
         self.ai_cores = {}
         if not hasattr(self, "console"):
@@ -8753,7 +10300,7 @@ class Game:
         self.lpc_cd = {}
         self.allies = []
         self.ally_timer = 8.0
-        # ---- 威胁等级 / 精英 / 技能 ----
+        # ---- 威胁等级 / 精英 ----
         self.threat = {"level": 0, "suspend": 0.0, "kill_window": 0,
                        "kill_timer": 0.0, "last_kill_count": 0, "recent": 0.0}
         # ---- 战区导演 / 阶段机状态 ----
@@ -8769,12 +10316,7 @@ class Game:
         self.run_stats = {"kill_by_kind": {}, "threat_peak": 0,
                           "death_dtype": None, "death_src": None}
         self.archive_toast = ""; self.archive_toast_timer = 0.0
-        # ---- 主动技能 / 登舰 / 集火 / 反辐射 / 随机事件 ----
-        self.board_target = None
-        self.board_t = 0.0
-        self.summon_target = None
-        self.orb_fire_cd = 0.0
-        self.time_slow_t = 0.0
+        # ---- 反辐射 / 随机事件 ----
         self.ghosts = []
         self.emission = 0.0
         self.em_alert_cd = 0.0
@@ -8783,7 +10325,6 @@ class Game:
         self.patrol_losses = 0
         self.next_elite_time = ELITE_CFG["first_time"]
         self.player_marked = False
-        self.skills = {k: 0.0 for k in SKILL_CFG}
         self.invuln = 0.0
         self.bosses_killed = 0
         self.awacs_down_timer = -1.0
@@ -9238,6 +10779,1219 @@ class Game:
                     jam += ic["ew_jam"]
         return max(0.0, q - jam)
 
+    # ========================================================
+    #  敌方双线合成化编制系数（数据驱动）
+    # ========================================================
+    def brigade_bases_alive(self):
+        return [b for b in getattr(self, "enemy_bases", [])
+                if not getattr(b, "dead", False) and b.hp > 0]
+
+    def brigade_lost_of(self, kind):
+        return int((getattr(self, "brigade_lost", {}) or {}).get(kind, 0))
+
+    def brigade_alive_of(self, kind):
+        return sum(1 for e in self.enemies if not e.dead and e.kind == kind)
+
+    def brigade_facilities(self):
+        """按基地存活率计算每个设施的全局完整度，返回 {fid: 0..1}。"""
+        bases = self.brigade_bases_alive()
+        cfg = ENEMY_BRIGADE_CFG
+        out = {}
+        for fid in cfg["facility_names"]:
+            if not bases:
+                out[fid] = 0.0
+                continue
+            alive = 0
+            for b in bases:
+                fac = getattr(b, "base_fac", {}) or {}
+                alive += 1 if int(fac.get(fid, 1)) else 0
+            out[fid] = alive / float(len(bases))
+        return out
+
+    def enemy_brigade_coeffs(self):
+        """九个建制完整度全局系数：设施存活率 + 对应建制单位存活率。"""
+        now = float(getattr(self, "time", 0.0))
+        cache = getattr(self, "_brigade_cache", None)
+        if cache is not None and abs(now - cache[0]) < 0.25:
+            return cache[1]
+        facs = self.brigade_facilities()
+        out = {}
+        for key, comp in ENEMY_BRIGADE_CFG["components"].items():
+            num = den = 0.0
+            for fid, w in comp.get("facilities", {}).items():
+                den += w
+                num += w * facs.get(fid, 0.0)
+            for kind, w in comp.get("units", {}).items():
+                alive = self.brigade_alive_of(kind)
+                lost = self.brigade_lost_of(kind)
+                if alive + lost <= 0:
+                    continue          # 尚未生成过该建制：不计入分母
+                den += w
+                num += w * (alive / float(alive + lost))
+            out[key] = clamp(num / den, 0.0, 1.0) if den > 0 else 1.0
+        # M6：机动指挥车是地面旅指挥所的可转移备份。
+        if self.brigade_alive_of("mobile_command") > 0:
+            wcfg = ENEMY_WARFARE_CFG["engineering"]
+            out["ground_command"] = max(
+                out["ground_command"], float(wcfg["mobile_command_floor"]))
+            state = (getattr(self, "enemy_engineering", {}) or {}).get(
+                "command", {})
+            if state.get("phase") == "moving":
+                out["ground_command"] *= float(wcfg["transfer_command_mult"])
+        self._brigade_cache = (now, out)
+        return out
+
+    def enemy_brigade(self, key):
+        return float(self.enemy_brigade_coeffs().get(key, 1.0))
+
+    def enemy_readiness(self):
+        weights = ENEMY_BRIGADE_CFG["readiness_weights"]
+        coeffs = self.enemy_brigade_coeffs()
+        den = sum(weights.values())
+        return clamp(sum(float(coeffs.get(k, 1.0)) * w for k, w in weights.items())
+                     / den, 0.0, 1.0) if den else 1.0
+
+    def brigade_air_precision(self):
+        e = ENEMY_BRIGADE_CFG["effects"]["spread"]
+        recon = self.enemy_brigade("air_recon")
+        recon = clamp(recon * float((getattr(self, "spectrum_info", {}) or {}).get(
+            "enemy_recon_mult", 1.0)), 0.0, 1.0)
+        command = self.enemy_brigade("air_command")
+        return clamp(1.0 + (1.0 - recon) * e["recon_gain"]
+                     + (1.0 - command) * e["command_gain"], 1.0, e["max_mult"])
+
+    def brigade_ground_precision(self):
+        e = ENEMY_BRIGADE_CFG["effects"]["spread"]
+        recon = self.enemy_brigade("ground_recon")
+        recon = clamp(recon * float((getattr(self, "spectrum_info", {}) or {}).get(
+            "enemy_recon_mult", 1.0)), 0.0, 1.0)
+        command = self.enemy_brigade("ground_command")
+        return clamp(1.0 + (1.0 - recon) * e["recon_gain"]
+                     + (1.0 - command) * e["command_gain"], 1.0, e["max_mult"])
+
+    def brigade_command_avg(self):
+        return 0.5 * (self.enemy_brigade("ground_command")
+                      + self.enemy_brigade("air_command"))
+
+    def brigade_update_base_facilities(self, e):
+        """基地血量跌破阈值时，按配置依次失去设施节点（航空/地面双线共用）。"""
+        if not getattr(e, "is_base", False):
+            return
+        fac = getattr(e, "base_fac", None)
+        if fac is None:
+            fac = {}; e.base_fac = fac
+        for fid in ENEMY_BRIGADE_CFG["facility_names"]:
+            fac.setdefault(fid, 1)
+        ratio = max(0.0, e.hp / max(1.0, e.max_hp)) if e.hp > 0 else 0.0
+        if e.hp <= 0:
+            ratio = 0.0
+        for thr, fid in ENEMY_BRIGADE_CFG["facility_thresholds"]:
+            if ratio <= thr and int(fac.get(fid, 1)):
+                fac[fid] = 0
+                name = ENEMY_BRIGADE_CFG["facility_names"].get(fid, fid)
+                self.toast = f"// {getattr(e, 'base_name', '敌方基地')}：{name}被摧毁，建制完整度下降"
+                self.toast_timer = 2.6
+                self._brigade_cache = None
+
+    def brigade_on_unit_lost(self, e):
+        """统计建制单位战损（返航回收不计）。"""
+        if getattr(e, "is_base", False) or getattr(e, "recovered", False):
+            return
+        kind = getattr(e, "kind", "")
+        if not kind:
+            return
+        lost = getattr(self, "brigade_lost", None)
+        if lost is None:
+            lost = {}; self.brigade_lost = lost
+        lost[kind] = int(lost.get(kind, 0)) + 1
+        self._brigade_cache = None
+
+    def brigade_facility_level(self, fid):
+        return float(self.brigade_facilities().get(fid, 1.0))
+
+    def brigade_formation_spread(self, coord=1.0):
+        """指挥缺失时编队横向间距放大（地面营/舰载机营共用）。"""
+        gain = ENEMY_BRIGADE_CFG["effects"]["ground"]["formation_spread_gain_command"]
+        return clamp(1.0 + (1.0 - float(coord)) * gain, 1.0, 3.0)
+
+    def brigade_armor_state(self):
+        """装甲合成营实时推进系数：保障+自身完整度决定掉速，指挥+缺编决定散开。"""
+        gcfg = ENEMY_BRIGADE_CFG["effects"]["ground"]
+        logi = self.enemy_brigade("ground_logistics")
+        armor = self.enemy_brigade("armor_battalion")
+        command = self.enemy_brigade("ground_command")
+        support = 0.5 * (logi + armor)
+        move_mult = max(gcfg["armor_speed_floor"],
+                        gcfg["armor_speed_floor"]
+                        + (1.0 - gcfg["armor_speed_floor"]) * support)
+        spread = clamp(self.brigade_formation_spread(command)
+                       * (1.0 + (1.0 - armor) * gcfg["formation_spread_gain_strength"]),
+                       1.0, 4.0)
+        return move_mult, spread
+
+    def brigade_air_wing_profile(self):
+        """舰载机合成营的编制/补给降级参数；完整时全部为中性值。"""
+        cfg = ENEMY_BRIGADE_CFG["effects"]["air_wing"]
+        recon = self.enemy_brigade("air_recon")
+        logi = self.enemy_brigade("air_logistics")
+        command = self.enemy_brigade("air_command")
+        wing = self.enemy_brigade("carrier_air_wing")
+        missing_recon = max(0.0, 1.0 - recon)
+        missing_logi = max(0.0, 1.0 - logi)
+        extra = (min(cfg["recon_extra_max"],
+                     int(math.ceil(missing_recon * cfg["recon_extra_per_missing"])))
+                 if recon < cfg["recon_need_below"] else 0)
+        return {
+            "recon": recon, "logistics": logi, "command": command,
+            "wing": wing,
+            "extra_recon": extra,
+            "strike_weight_mult": max(0.15, 1.0 - missing_recon * cfg["strike_weight_loss"]),
+            "fighter_weight_mult": max(0.15, 1.0 - missing_logi * cfg["fighter_weight_loss_logistics"]),
+            "wave_scale": max(cfg["min_wave_scale"],
+                              (1.0 - missing_recon * cfg["wave_size_loss_recon"]
+                               - missing_logi * cfg["wave_size_loss_logistics"])
+                              * (1.0 - (1.0 - wing) * cfg["wing_strength_wave_gain"])),
+            "launch_cd_mult": 1.0 + missing_logi * cfg["launch_cd_gain_logistics"],
+            "rebuild_speed_mult": max(cfg["rebuild_rate_floor"], logi),
+            "spacing_mult": max(1.0, 1.0 + (1.0 - command) * cfg["spacing_gain_command"]
+                                + missing_recon * cfg["spacing_gain_recon"]),
+            "orbit_speed_mult": max(cfg["orbit_speed_floor"],
+                                    cfg["orbit_speed_floor"]
+                                    + (1.0 - cfg["orbit_speed_floor"]) * command),
+        }
+
+    def brigade_escort_cd_mult(self):
+        cfg = ENEMY_BRIGADE_CFG["effects"]["starship"]
+        command = self.enemy_brigade("air_command")
+        starship = self.enemy_brigade("starship")
+        return (1.0 + (1.0 - command) * cfg["escort_cd_gain_command"]
+                + (1.0 - starship) * cfg["escort_cd_gain_starship"])
+
+    # ========================================================
+    #  M1–M5：数据链 / 预备队 / 溃散 / 联合火力 / 核授权
+    # ========================================================
+    def enemy_link_quality(self, e):
+        """链路质量 = 对应线指挥完整度 × 所属建制完整度 - 电子战干扰。"""
+        cfg = ENEMY_BRIGADE_NET_CFG["link"]
+        grp = cfg["unit_groups"].get(getattr(e, "kind", ""))
+        if grp is None:
+            return 1.0
+        line, comp = grp
+        command = self.enemy_brigade(line + "_command")
+        own = self.enemy_brigade(comp)
+        # 指挥节点自身是信号源，不再乘一次同建制完整度，避免“双重分母”。
+        if e.kind in ("base", "awacs", "data_node", "command_center"):
+            own = 1.0
+        q = clamp(command * own, 0.0, 1.0)
+        # M7：频谱优势直接抬升/压低数据链质量
+        q *= float((getattr(self, "spectrum_info", {}) or {}).get(
+            "enemy_link_mult", 1.0))
+        jam = cfg["support_jam"]
+        r2 = float(jam["radius"]) ** 2
+        for f in getattr(self, "fighters", []):
+            if getattr(f, "dead", False) or getattr(f, "role", "") != "support":
+                continue
+            if f.pos.distance_squared_to(e.pos) <= r2:
+                q *= float(jam["quality_mult"])
+                break
+        if getattr(e, "stun_timer", 0.0) > 0:
+            q *= float(cfg["emp_quality_mult"])
+        return clamp(q, 0.0, 1.0)
+
+    def refresh_enemy_links(self):
+        """每帧刷新链路状态；同时把溃散标记写到单位上，并重算联合火力目标池。"""
+        cfg = ENEMY_BRIGADE_NET_CFG["link"]
+        states = cfg["states"]
+        online, degraded = cfg["online_above"], cfg["degraded_above"]
+        collapse = getattr(self, "brigade_collapse", {}) or {}
+        routed = ENEMY_BRIGADE_NET_CFG["collapse"]["routed_kinds"]
+        counts = {"online": 0, "degraded": 0, "lost": 0}
+        qsum = 0.0
+        qn = 0
+        for e in self.enemies:
+            if e.dead:
+                continue
+            q = self.enemy_link_quality(e)
+            # M9：控制车失联的蜂群直接按 M1 失联处理，不再响应编队/目标分配。
+            if getattr(e, "swarm_lost_t", 0.0) > 0.0:
+                q = min(q, float(degraded) * 0.5)
+            qsum += q
+            qn += 1
+            e.link_quality = q
+            state = "online" if q >= online else ("degraded" if q >= degraded else "lost")
+            e.link_state = state
+            counts[state] = counts.get(state, 0) + 1
+            m = states[state]
+            e.link_detect_mult = float(m["detect"])
+            e.link_target_mult = float(m["target"])
+            e.link_spread_mult = float(m["spread"])
+            e.link_spacing = float(m["spacing"])
+            e.link_fire_cd_mult = float(m["fire_cd"])
+            e.link_coord_mult = float(m["coord"])
+            e.collapse_state = ""
+            if e.kind in routed["armor"] and collapse.get("armor") in ("routed", "removed"):
+                e.collapse_state = collapse["armor"]
+            elif e.kind in routed["air"] and collapse.get("air") in ("routed", "removed"):
+                e.collapse_state = collapse["air"]
+        self.link_summary = {
+            "online": counts["online"], "degraded": counts["degraded"],
+            "lost": counts["lost"], "avg": (qsum / qn) if qn else 1.0,
+        }
+        self.assign_joint_fire()
+
+    def enemy_spread_factor(self, e):
+        """M1/M4/M11：链路 + 联合目标槽位 + 失联自主决定最终火力散布倍率。"""
+        mult = 1.0
+        if getattr(e, "m11_state", "") == "AUTONOMOUS":
+            mult *= float(ENEMY_CONTACT_CFG["autonomous_spread_mult"])
+        return clamp(float(getattr(e, "link_spread_mult", 1.0))
+                     * float(getattr(e, "joint_fire_mult", 1.0)) * mult, 0.5, 8.0)
+
+    def assign_joint_fire(self):
+        """M4：跨线目标分配池。容量由侦察/指挥完整度决定，双线指挥都在线才共享。"""
+        cfg = ENEMY_BRIGADE_NET_CFG["joint"]
+        now = float(getattr(self, "time", 0.0))
+        if now < float(getattr(self, "_joint_next_at", -1.0)):
+            return
+        self._joint_next_at = now + float(cfg["reassign_interval"])
+        gcmd = self.enemy_brigade("ground_command")
+        acmd = self.enemy_brigade("air_command")
+        cmds = min(gcmd, acmd)
+        online = cmds >= float(cfg["command_min"])
+        recon = 0.5 * (self.enemy_brigade("ground_recon") + self.enemy_brigade("air_recon"))
+        quality = clamp(float(cfg["base_share"]) + float(cfg["recon_weight"]) * recon
+                        + float(cfg["command_weight"]) * cmds, 0.0, 1.0)
+        if float(getattr(self, "time", 0.0)) < float(getattr(self, "m11_joint_alert_until", 0.0)):
+            quality = clamp(quality + float(ENEMY_CONTACT_CFG["hooks"]["joint_bonus"]),
+                            0.0, 1.0)
+        if not online:
+            quality *= float(cfg["degraded_mult"])
+        priority = cfg["priority"]
+        pri = {k: i for i, k in enumerate(priority)}
+        fire = []
+        for e in self.enemies:
+            if e.dead or e.kind not in pri:
+                continue
+            # 只给真正能开火的单位分配；侦察/电子战/补给等节点不占火力槽位。
+            fire.append(e)
+            e.joint_fire_slot = False
+            e.joint_fire_mult = float(cfg["no_slot_spread"]) if online else \
+                float(cfg["no_slot_spread"]) * float(cfg["offline_no_slot_mult"])
+        fire.sort(key=lambda x: (pri.get(x.kind, 99), x.id))
+        cap = int(math.ceil(len(fire) * quality)) if online else 0
+        cap = max(0, min(len(fire), cap))
+        for e in fire[:cap]:
+            e.joint_fire_slot = True
+            e.joint_fire_mult = 1.0
+        self.joint_fire_info = {
+            "online": bool(online), "quality": quality, "capacity": cap,
+            "total": len(fire), "recon": recon, "command": cmds,
+        }
+
+    def brigade_nuclear_auth(self):
+        """M5：两线指挥授权系数；任一指挥链下降都减慢核门槛推进。"""
+        cfg = ENEMY_BRIGADE_NET_CFG["nuclear"]
+        cmds = min(self.enemy_brigade("ground_command"),
+                   self.enemy_brigade("air_command"))
+        floor = float(cfg["authorization_floor"])
+        cm = float(cfg["command_min"])
+        if cm <= 0.0 or cmds >= cm:
+            return 1.0
+        return clamp(floor + (1.0 - floor) * (cmds / cm), floor, 1.0)
+
+    def brigade_nuclear_launch_mult(self):
+        cfg = ENEMY_BRIGADE_NET_CFG["nuclear"]
+        return 1.0 + (1.0 - self.brigade_nuclear_auth()) * float(cfg["launch_cd_gain"])
+
+    def brigade_nuclear_spread_mult(self):
+        cfg = ENEMY_BRIGADE_NET_CFG["nuclear"]
+        return 1.0 + (1.0 - self.brigade_nuclear_auth()) * float(cfg["spread_gain"])
+
+    def latest_enemy_carrier(self):
+        for e in self.enemies:
+            if not e.dead and e.kind == "carrier":
+                return e
+        return None
+
+    def brigade_spawn_reinforcement(self, kind, line):
+        """M2/M3 共用：在对应线未失能的前提下补入一个建制单位。"""
+        if len(self.enemies) >= SPAWN["max_enemies"]:
+            return None
+        if line == "air":
+            carrier = self.latest_enemy_carrier()
+            if carrier is None:
+                return None
+            pos = carrier.pos + Vector2(random.uniform(-40, 40), random.uniform(-40, 40))
+            return self.spawn_unit(kind, pos, carrier.fleet_id,
+                                   anchor=carrier.anchor, home=carrier)
+        bases = self.brigade_bases_alive()
+        if not bases:
+            return None
+        base = random.choice(bases)
+        pos = base.pos + Vector2(random.uniform(-120, 120), random.uniform(-120, 120))
+        if kind in ("normal", "small", "medium"):
+            e = self.spawn_trooper(pos, kind)
+            if e is not None:
+                e.anchor = base.pos.copy()
+            return e
+        return self.spawn_enemy_unit(kind, pos, anchor=base.pos)
+
+    def _brigade_reserve_state(self):
+        cfg = ENEMY_BRIGADE_NET_CFG["reserve"]
+        r = getattr(self, "brigade_reserve", None)
+        if not isinstance(r, dict):
+            r = {}
+        r.setdefault("pool", float(cfg["initial_pool"]))
+        r.setdefault("pending", [])
+        r.setdefault("spawned", 0)
+        self.brigade_reserve = r
+        return r
+
+    def update_brigade_reserve(self, dt):
+        """M2：预备队池按战备系数解锁；投入延迟随对应线勤务保障下降而增加。"""
+        cfg = ENEMY_BRIGADE_NET_CFG["reserve"]
+        r = self._brigade_reserve_state()
+        readiness = self.enemy_readiness()
+        r["pool"] = min(float(cfg["max_pool"]),
+                        float(r["pool"]) + float(cfg["trickle_per_sec"]) * readiness * dt)
+        bases = self.brigade_bases_alive()
+        near = bool(bases) and any(
+            b.pos.distance_to(self.player.pos) <= float(cfg["player_near_base"])
+            for b in bases)
+        phase = int(self.nuclear.get("phase", 0)) >= int(cfg["nuclear_phase"])
+        armor = self.enemy_brigade("armor_battalion")
+        wing = self.enemy_brigade("carrier_air_wing")
+        report_alert = self.time < float(getattr(self, "m11_reserve_alert_until", 0.0))
+        pending_types = {str(p.get("type", "")) for p in r["pending"]}
+        for typ in cfg["priorities"]:
+            if typ in pending_types:
+                continue
+            if typ == "armor":
+                trigger = armor < float(cfg["battalion_below"])
+            elif typ == "air":
+                trigger = wing < float(cfg["battalion_below"])
+            else:
+                trigger = near or phase
+            trigger = trigger or report_alert
+            if not trigger:
+                continue
+            spec = cfg["types"].get(typ)
+            if not spec:
+                continue
+            cost = float(spec["cost"]) * float(cfg.get("cost_scale", 1.0))
+            if len(r["pending"]) >= int(cfg["max_pending"]) or float(r["pool"]) < cost:
+                continue
+            r["pool"] = float(r["pool"]) - cost
+            line = spec["line"]
+            logi = self.enemy_brigade("ground_logistics" if line == "ground" else "air_logistics")
+            delay = float(cfg["delay_base"]) + (1.0 - logi) * float(cfg["delay_logistics_gain"])
+            r["pending"].append({"type": typ, "line": line, "cost": cost,
+                                 "count": int(spec["count"]), "kinds": list(spec["kinds"]),
+                                 "delay": delay, "total": delay})
+            self.toast = f"// 敌方预备队集结（{typ}），预计 {delay:.0f}s 后投入"
+            self.toast_timer = 2.0
+            break
+        for item in list(r["pending"]):
+            item["delay"] = float(item.get("delay", 0.0)) - dt
+            if item["delay"] > 0.0:
+                continue
+            if not self.brigade_bases_alive() or \
+                    (item["line"] == "air" and self.latest_enemy_carrier() is None) or \
+                    len(self.enemies) >= SPAWN["max_enemies"]:
+                item["delay"] = 6.0
+                continue
+            kinds = item["kinds"]
+            for i in range(int(item["count"])):
+                self.brigade_spawn_reinforcement(kinds[i % len(kinds)], item["line"])
+            r["pending"].remove(item)
+            r["spawned"] = int(r.get("spawned", 0)) + 1
+            self.toast = "// 敌方预备队投入战斗"
+            self.toast_timer = 2.2
+
+    def _brigade_restore_group(self, group):
+        """M3 整编：恢复一个战损单位并把战损账本回拨，总数保持不变。"""
+        cfg = ENEMY_BRIGADE_NET_CFG["collapse"]
+        kinds = cfg["regroup_kinds"].get(group, [])
+        line = "air" if group == "air" else "ground"
+        for kind in kinds:
+            if self.brigade_lost_of(kind) <= 0:
+                continue
+            e = self.brigade_spawn_reinforcement(kind, line)
+            if e is not None:
+                lost = getattr(self, "brigade_lost", {}) or {}
+                lost[kind] = max(0, int(lost.get(kind, 0)) - 1)
+                self.brigade_lost = lost
+                self._brigade_cache = None
+                return True
+        return False
+
+    def update_brigade_collapse(self, dt):
+        """M3：低于阈值进入溃散，停止进攻；保障达标后按时间整编恢复。"""
+        cfg = ENEMY_BRIGADE_NET_CFG["collapse"]
+        state = getattr(self, "brigade_collapse", None)
+        if not isinstance(state, dict):
+            state = {}
+        regroup = getattr(self, "brigade_regroup", None)
+        if not isinstance(regroup, dict):
+            regroup = {}
+        early = getattr(self, "m11_early_collapse", {}) or {}
+        for group, comp in (("armor", "armor_battalion"), ("air", "carrier_air_wing")):
+            value = self.enemy_brigade(comp)
+            margin = float(ENEMY_CONTACT_CFG["hooks"]["collapse_margin"]) \
+                if float(self.time) < float(early.get(group, 0.0)) else 0.0
+            if value <= float(cfg["removed_threshold"]):
+                new_state = "removed"
+            elif value < float(cfg[group + "_threshold"]) + margin:
+                new_state = "routed"
+            else:
+                new_state = "ok"
+            prev = state.get(group, "ok")
+            state[group] = new_state
+            if new_state != "ok" and prev == "ok":
+                self.toast = "// 敌方" + ("装甲合成营" if group == "armor" else "舰载机合成营") + "溃散"
+                self.toast_timer = 2.6
+            if new_state in ("routed", "removed"):
+                logi = self.enemy_brigade(
+                    "ground_logistics" if group == "armor" else "air_logistics")
+                if logi >= float(cfg["regroup_logistics_min"]):
+                    regroup[group] = float(regroup.get(group, 0.0)) + dt
+                    if regroup[group] >= float(cfg["regroup_time"]):
+                        regroup[group] = 0.0
+                        if self._brigade_restore_group(group):
+                            self.toast = "// 敌方合成营正在整编恢复"
+                            self.toast_timer = 2.0
+                else:
+                    regroup[group] = 0.0
+            else:
+                regroup[group] = 0.0
+        self.brigade_collapse = state
+        self.brigade_regroup = regroup
+
+    def _brigade_retreat_unit(self, e, dt):
+        """溃散地面单位向后撤散；固守节点只关火不移动。"""
+        if getattr(e, "is_base", False) or e.kind in self.STATION_KINDS:
+            return
+        if e.kind in ("awacs", "data_node", "supply_center", "mobile_factory"):
+            return
+        d = e.pos - self.player.pos
+        if d.length_squared() < 1.0:
+            return
+        d.normalize_ip()
+        side = Vector2(-d.y, d.x) * math.sin(e.id * 1.7) * 0.55
+        e.pos += (d + side).normalize() * e.speed * \
+            float(ENEMY_BRIGADE_NET_CFG["collapse"]["retreat_speed_mult"]) * dt
+
+    def update_enemy_network(self, dt):
+        """M1–M10 的每帧入口：保障→指挥→频谱→蜂群→防空→抢修→溃散/预备队/链路。
+
+        M10 抢修先结算；M6 先于 M7 提供工程阵地加成；M7 的频谱结果供 M8 与链路读取。
+        """
+        self.update_engineering(dt)
+        self.update_mobile_command(dt)
+        self.update_spectrum(dt)
+        self.update_swarm(dt)
+        self.update_air_defense(dt)
+        self.update_antirad_drones(dt)
+        self.update_repair(dt)
+        self.update_wrecks(dt)
+        self.update_brigade_collapse(dt)
+        self.update_brigade_reserve(dt)
+        self.refresh_enemy_links()
+
+    # ========================================================
+    #  M11：接触—报告—响应链
+    #  在既有感知/M1–M10 之上做行为门控：谁发现、谁回传、谁能开火。
+    # ========================================================
+    def m11_role(self, e):
+        """单位在接触—报告链里的角色；角色表完全来自配置。"""
+        roles = ENEMY_CONTACT_CFG["roles"]
+        kind = getattr(e, "kind", "")
+        for role, kinds in roles.items():
+            if kind in kinds:
+                return role
+        return ENEMY_CONTACT_CFG["default_role"]
+
+    def m11_line(self, e):
+        kind = getattr(e, "kind", "")
+        groups = ENEMY_BRIGADE_NET_CFG["link"]["unit_groups"]
+        if kind in groups:
+            return groups[kind][0]
+        if getattr(e, "is_base", False):
+            return "ground"
+        return "ground"
+
+    def m11_report_delay(self, e):
+        state = getattr(e, "link_state", "online")
+        return float(ENEMY_CONTACT_CFG["report_delay"].get(
+            state, ENEMY_CONTACT_CFG["report_delay"]["online"]))
+
+    def m11_report_grade(self, e):
+        """基础=位置/数量/航向；增强=编成/特征；完整=意图+火力分配建议。"""
+        cfg = ENEMY_CONTACT_CFG
+        link = getattr(e, "link_state", "online")
+        if link == "lost":
+            return 0
+        grade = int(cfg["grade"]["basic"])
+        if getattr(e, "kind", "") in cfg["sensor_enhanced"]:
+            grade = int(cfg["grade"]["enhanced"])
+        if link == "degraded":
+            return min(grade, int(cfg["grade"]["enhanced"]))
+        if grade >= int(cfg["grade"]["enhanced"]):
+            cmd = self.enemy_brigade(self.m11_line(e) + "_command")
+            jf = getattr(self, "joint_fire_info", {}) or {}
+            if (cmd >= float(cfg["auth"]["full_command_min"])
+                    and jf.get("online") and int(jf.get("capacity", 0)) > 0):
+                grade = int(cfg["grade"]["full"])
+        return grade
+
+    def m11_prune_intel(self, now):
+        for line in ("ground", "air"):
+            intel = self.m11_intel.get(line)
+            if intel is not None and now > float(intel.get("expires", 0.0)):
+                self.m11_intel[line] = None
+            src = self.m11_sources.get(line, {})
+            for eid, t in list(src.items()):
+                if now - float(t) > float(ENEMY_CONTACT_CFG["source_ttl"]):
+                    src.pop(eid, None)
+
+    def m11_parent(self, e):
+        """物理返回目标：舰载机回母舰，地面单位回最近基地。"""
+        home = getattr(e, "home", None)
+        if home is not None and not getattr(home, "dead", False):
+            return home
+        if self.m11_line(e) == "air":
+            return self.latest_enemy_carrier()
+        bases = self.brigade_bases_alive()
+        if not bases:
+            return None
+        return min(bases, key=lambda b: e.pos.distance_squared_to(b.pos))
+
+    def m11_link_lost(self, e):
+        return getattr(e, "link_state", "online") == "lost"
+
+    def m11_is_authorized(self, e, target=None):
+        """报告链授权。未激活 M11 时保持旧行为（兼容直接调用旧接口的测试）。"""
+        if not getattr(self, "m11_active", False):
+            return True
+        role = self.m11_role(e)
+        if role in ("sensor", "support", "command"):
+            return False
+        if getattr(e, "nuke_push_target", None) is not None:
+            return True
+        if getattr(e, "m11_state", "") == "AUTONOMOUS":
+            return True
+        if role == "response" and self.enemy_network_state(e) == "autonomous":
+            return True
+        cfg = ENEMY_CONTACT_CFG
+        line = self.m11_line(e)
+        intel = self.m11_intel.get(line)
+        if intel is None:
+            return False
+        now = float(getattr(self, "time", 0.0))
+        if now > float(intel.get("expires", 0.0)):
+            return False
+        if int(intel.get("grade", 0)) < int(cfg["auth"]["min_grade"]):
+            return False
+        return self.enemy_brigade(line + "_command") >= \
+            float(cfg["auth"]["command_min"])
+
+    def m11_can_engage(self, e, target=None):
+        if not getattr(self, "m11_active", False):
+            return True
+        role = self.m11_role(e)
+        if role in ("sensor", "support", "command"):
+            return False
+        if getattr(e, "nuke_push_target", None) is not None:
+            return True
+        if getattr(e, "m11_state", "") == "AUTONOMOUS":
+            return True
+        if self.m11_is_authorized(e, target):
+            return True
+        if role == "combat" and float(getattr(self, "time", 0.0)) < \
+                float(getattr(e, "m11_self_defense_until", 0.0)):
+            return True
+        return False
+
+    def m11_begin_return(self, e):
+        e.m11_state = "RETURNING"
+        e.m11_return_t = float(ENEMY_CONTACT_CFG["return"]["timeout"])
+        e.m11_report_t = 0.0
+        e.combat_target = None
+
+    def m11_move_return(self, e, dt):
+        parent = self.m11_parent(e)
+        if parent is None:
+            return False
+        d = parent.pos - e.pos
+        if d.length_squared() <= 1.0:
+            return True
+        cfg = ENEMY_CONTACT_CFG["return"]
+        dist = d.length()
+        if dist <= float(cfg["arrive"]):
+            return True
+        e.pos += (d / dist) * min(dist, e.speed * float(cfg["speed_mult"]) * dt)
+        return False
+
+    def m11_deliver_report(self, e, grade, physical=False):
+        """把报告写入对应线的目标池并触发 M4/M2/M8/M5/M3 响应钩子。"""
+        cfg = ENEMY_CONTACT_CFG
+        now = float(self.time)
+        p = self.player
+        line = self.m11_line(e)
+        if getattr(e, "has_player_info", False):
+            pos = p.pos.copy()
+        else:
+            pos = Vector2(getattr(e, "last_known_pos", None) or e.pos)
+        vel = getattr(p, "velocity", None)
+        heading = math.atan2(vel.y, vel.x) if vel is not None and vel.length_squared() > 1.0 \
+            else math.atan2(p.facing.y, p.facing.x)
+        count = 1 + len(getattr(self, "fighters", [])) + \
+            sum(1 for a in getattr(self, "allies", []) if getattr(a, "hp", 0.0) > 0.0)
+        intel = {
+            "pos": pos, "heading": heading, "count": count, "grade": int(grade),
+            "time": now, "expires": now + float(cfg["report_memory"]),
+            "line": line, "source": getattr(e, "id", 0), "physical": bool(physical),
+        }
+        self.m11_intel[line] = intel
+        self.m11_sources.setdefault(line, {})[getattr(e, "id", 0)] = now
+        self.m11_last_report = intel
+        self.m11_report_count = int(self.m11_report_count) + 1
+        hooks = cfg["hooks"]
+        self.m11_reserve_alert_until = now + float(hooks["reserve_alert"])
+        self.m11_joint_alert_until = now + float(cfg["report_memory"])
+        if line == "air":
+            self.m11_radar_alert_until = now + float(hooks["radar_alert"])
+        if int(grade) >= int(hooks["nuclear_min_grade"]):
+            self.m11_nuclear_alert_until = now + float(hooks["nuclear_alert"])
+        e.m11_authorized = True
+        # M3：满级报告显示压倒性劣势时，受损合成营提前进入溃散评估。
+        if int(grade) >= int(hooks["collapse_min_grade"]):
+            group = "armor" if line == "ground" else "air"
+            comp = "armor_battalion" if line == "ground" else "carrier_air_wing"
+            gcfg = ENEMY_BRIGADE_NET_CFG["collapse"]
+            margin = float(hooks["collapse_margin"])
+            if self.enemy_brigade(comp) < float(gcfg[group + "_threshold"]) + margin:
+                self.m11_early_collapse[group] = now + float(hooks["collapse_alert"])
+
+    def m11_should_hold(self, e):
+        return getattr(e, "m11_state", "") in (
+            "CONTACT", "REPORTING", "REPORTED", "RETURNING")
+
+    def update_m11_contacts(self, dt):
+        """M11 状态机：接触→报告→收到回报→交战/自主；失联时物理返回。"""
+        cfg = ENEMY_CONTACT_CFG
+        now = float(self.time)
+        self.m11_active = True
+        if not isinstance(getattr(self, "m11_intel", None), dict):
+            self.m11_intel = {"ground": None, "air": None}
+        self.m11_prune_intel(now)
+        for e in list(self.enemies):
+            if e.dead or getattr(e, "recovered", False):
+                continue
+            if getattr(e, "collapse_state", "") in ("routed", "removed"):
+                e.m11_state = ""
+                e.combat_target = None
+                continue
+            role = self.m11_role(e)
+            state = getattr(e, "m11_state", "") or "IDLE"
+            e.m11_report_cd = max(0.0, float(getattr(e, "m11_report_cd", 0.0)) - dt)
+            if role in ("response", "command"):
+                if state == "AUTONOMOUS" and getattr(e, "link_state", "online") != "lost":
+                    e.m11_state = "IDLE"
+                elif (state != "AUTONOMOUS" and self.m11_link_lost(e)
+                      and self.m11_parent(e) is None):
+                    e.m11_state = "AUTONOMOUS"
+                continue
+            if getattr(e, "nuke_push_target", None) is not None:
+                if state not in ("ENGAGE", "AUTONOMOUS"):
+                    e.m11_state = "IDLE"
+                continue
+            if state in ("", "IDLE", "ENGAGE"):
+                # M11：已获授权的战斗单位在链路中断后退化为自主作战；仍可打，
+                # 但不再接收新的报告/编队指令，散布按 autonomous_spread_mult 放大。
+                if self.m11_link_lost(e) and (
+                        state == "ENGAGE" or self.m11_is_authorized(e)):
+                    e.m11_state = "AUTONOMOUS"
+                    continue
+                if state == "ENGAGE":
+                    if (self.m11_is_authorized(e)
+                            or now < float(getattr(e, "m11_self_defense_until", 0.0))
+                            or self.m11_link_lost(e)):
+                        continue
+                    e.m11_state = "IDLE"
+                    state = "IDLE"
+                e.m11_state = "IDLE"
+                if not getattr(e, "has_player_info", False):
+                    continue
+                if role == "combat":
+                    if self.m11_is_authorized(e):
+                        continue
+                    if now < float(getattr(e, "m11_self_defense_until", 0.0)):
+                        continue
+                if e.m11_report_cd > 0.0:
+                    continue
+                e.m11_state = "CONTACT"
+                e.m11_contact_t = float(cfg["contact_hold"])
+                e.m11_authorized = False
+                e.combat_target = None
+                continue
+            if state == "CONTACT":
+                e.combat_target = None
+                e.m11_contact_t = float(getattr(e, "m11_contact_t", 0.0)) - dt
+                if e.m11_contact_t > 0.0:
+                    continue
+                if self.m11_link_lost(e):
+                    self.m11_begin_return(e)
+                else:
+                    e.m11_state = "REPORTING"
+                    e.m11_report_t = self.m11_report_delay(e)
+                    e.m11_report_total = e.m11_report_t
+                continue
+            if state == "REPORTING":
+                e.combat_target = None
+                if self.m11_link_lost(e):
+                    self.m11_begin_return(e)
+                    continue
+                e.m11_report_t = float(getattr(e, "m11_report_t", 0.0)) - dt
+                if role == "support":
+                    self.m11_move_return(e, dt)
+                if e.m11_report_t > 0.0:
+                    continue
+                grade = self.m11_report_grade(e)
+                if grade <= 0:
+                    self.m11_begin_return(e)
+                    continue
+                self.m11_deliver_report(e, grade)
+                e.m11_state = "REPORTED"
+                e.m11_contact_t = float(cfg["contact_hold"])
+                e.m11_retreat_t = float(cfg["retreat_time"])
+                e.m11_report_cd = float(cfg["repeat_cd"])
+                continue
+            if state == "RETURNING":
+                e.combat_target = None
+                e.m11_return_t = float(getattr(e, "m11_return_t", 0.0)) - dt
+                if e.m11_return_t <= 0.0 or self.m11_parent(e) is None:
+                    e.m11_state = "AUTONOMOUS"
+                    continue
+                if self.m11_move_return(e, dt):
+                    self.m11_deliver_report(e, int(cfg["grade"]["basic"]), physical=True)
+                    e.m11_state = "REPORTED"
+                    e.m11_contact_t = float(cfg["contact_hold"])
+                    e.m11_retreat_t = float(cfg["retreat_time"])
+                    e.m11_report_cd = float(cfg["repeat_cd"])
+                continue
+            if state == "REPORTED":
+                if role in ("sensor", "support"):
+                    e.combat_target = None
+                    e.m11_retreat_t = float(getattr(e, "m11_retreat_t", 0.0)) - dt
+                    if e.m11_retreat_t <= 0.0:
+                        e.m11_state = "IDLE"
+                    continue
+                if now < float(getattr(e, "m11_self_defense_until", 0.0)):
+                    e.m11_state = "IDLE"
+                    continue
+                e.m11_contact_t = float(getattr(e, "m11_contact_t", 0.0)) - dt
+                if e.m11_contact_t > 0.0:
+                    e.combat_target = None
+                    continue
+                e.m11_state = "ENGAGE" if self.m11_is_authorized(e) else "IDLE"
+                if e.m11_state == "IDLE":
+                    e.m11_report_cd = float(cfg["repeat_cd"])
+                continue
+            if state == "AUTONOMOUS":
+                e.combat_target = None if self.m11_role(e) in ("sensor", "support") else e.combat_target
+                if not self.m11_link_lost(e):
+                    e.m11_state = "IDLE"
+                continue
+            e.m11_state = "IDLE"
+        for e in self.enemies:
+            if not e.dead:
+                e.m11_authorized = self.m11_is_authorized(e)
+
+    # ========================================================
+    #  M6–M10：工程/频谱/防空压制/无人集群/抢修
+    # ========================================================
+    def enemy_engineering_full(self):
+        """工程兵建制完整度（存活/（存活+战损）），用于阵地与抢修加成。"""
+        kind = ENEMY_WARFARE_CFG["engineering"]["squad_kind"]
+        alive = self.brigade_alive_of(kind)
+        lost = self.brigade_lost_of(kind)
+        den = alive + lost
+        return clamp(alive / float(den), 0.0, 1.0) if den > 0 else 1.0
+
+    def _warfare_units(self, kind):
+        return [e for e in self.enemies if not e.dead and getattr(e, "kind", "") == kind]
+
+    def warfare_node_kinds(self):
+        """M6–M10 中走专用状态机、不进入普通进攻 AI 的单位种类。"""
+        c = ENEMY_WARFARE_CFG
+        return {
+            c["engineering"]["squad_kind"], c["engineering"]["obstacle_kind"],
+            c["engineering"]["mobile_command_kind"],
+            c["spectrum"]["station_kind"], c["spectrum"]["vehicle_kind"],
+            c["air_defense"]["radar_kind"],
+            c["swarm"]["control_kind"], c["swarm"]["swarm_kind"],
+            c["swarm"]["micro_kind"],
+            c["repair"]["ground_kind"], c["repair"]["air_kind"],
+            "ground_recon",
+        }
+
+    def update_engineering(self, dt):
+        """M6：工程兵布置雷区/障碍；工程兵被削后超编障碍退化。"""
+        cfg = ENEMY_WARFARE_CFG["engineering"]
+        state = getattr(self, "enemy_engineering", None)
+        if not isinstance(state, dict):
+            state = {"obstacle_t": 0.0, "command": {"phase": "idle", "timer": 0.0}}
+            self.enemy_engineering = state
+        site = float(cfg["site_bonus_gain"]) * self.enemy_engineering_full()
+        state["site_bonus"] = site
+        squads = self._warfare_units(cfg["squad_kind"])
+        mines = self._warfare_units(cfg["obstacle_kind"])
+        max_mines = len(squads) * int(cfg["obstacles_per_squad"])
+        excess = len(mines) - max_mines
+        if excess > 0:
+            # 优先拆除离基地/玩家最远的旧阵地，避免直接引爆破片伤害玩家
+            for m in mines[:excess]:
+                m.hp -= float(cfg["obstacle_decay"]) * dt
+                if m.hp <= 0.0:
+                    m.hp = 0.0
+                    m.dead = True
+        state["obstacle_t"] = float(state.get("obstacle_t", 0.0)) - dt
+        if squads and len(mines) < max_mines and state["obstacle_t"] <= 0.0:
+            s = random.choice(squads)
+            ang = random.uniform(0.0, math.tau)
+            r = random.uniform(90.0, max(120.0, float(cfg["obstacle_spread"])))
+            m = self.spawn_unit(cfg["obstacle_kind"],
+                                s.pos + Vector2(math.cos(ang), math.sin(ang)) * r,
+                                anchor=s.pos)
+            if m is not None:
+                m.anchor = m.pos.copy()
+                m.max_hp *= 1.0 + site
+                m.hp = m.max_hp
+                m.mine_cd = 0.0
+            state["obstacle_t"] = float(cfg["obstacle_interval"])
+        elif not squads:
+            state["obstacle_t"] = 0.0
+        for m in mines:
+            if m.dead:
+                continue
+            m.mine_cd = max(0.0, float(getattr(m, "mine_cd", 0.0)) - dt)
+            if (m.mine_cd <= 0.0
+                    and m.pos.distance_to(self.player.pos)
+                    <= float(cfg["mine_trigger_radius"]) + self.player.radius):
+                m.mine_cd = float(cfg["mine_interval"])
+                self.hurt_player(float(cfg["mine_damage"]), from_pos=m.pos)
+                self.spawn_particles(m.pos, (255, 170, 80), 8, speed=140, life=0.25)
+
+    def update_mobile_command(self, dt):
+        """M6：机动指挥车可在指挥完整度跌破阈值时转移一次，转移期间指挥下降。"""
+        cfg = ENEMY_WARFARE_CFG["engineering"]
+        state = getattr(self, "enemy_engineering", None)
+        if not isinstance(state, dict):
+            state = {"obstacle_t": 0.0, "command": {"phase": "idle", "timer": 0.0}}
+            self.enemy_engineering = state
+        st = state.setdefault("command", {"phase": "idle", "timer": 0.0})
+        vehicle = next(iter(self._warfare_units(cfg["mobile_command_kind"])), None)
+        if vehicle is None:
+            st["phase"] = "idle"
+            st["timer"] = 0.0
+            return
+        if st.get("phase") == "moving":
+            trip = max(1e-3, float(cfg["transfer_time"]))
+            st["timer"] = float(st.get("timer", 0.0)) - dt
+            start = st.get("start") or Vector2(vehicle.pos)
+            target = st.get("target") or Vector2(vehicle.pos)
+            p = clamp(1.0 - max(0.0, st["timer"]) / trip, 0.0, 1.0)
+            vehicle.pos = start + (target - start) * p
+            vehicle.anchor = vehicle.pos.copy()
+            if st["timer"] <= 0.0:
+                vehicle.pos = Vector2(target)
+                vehicle.anchor = vehicle.pos.copy()
+                st["phase"] = "idle"
+                st["used"] = True
+            self._brigade_cache = None
+            return
+        if st.get("used"):
+            return
+        if self.enemy_brigade("ground_command") < float(cfg["transfer_trigger"]):
+            away = vehicle.pos - self.player.pos
+            if away.length_squared() < 1.0:
+                ang = random.uniform(0.0, math.tau)
+                away = Vector2(math.cos(ang), math.sin(ang))
+            target = vehicle.pos + away.normalize() * 300.0
+            st["phase"] = "moving"
+            st["start"] = Vector2(vehicle.pos)
+            st["target"] = target
+            st["timer"] = float(cfg["transfer_time"])
+            st["used"] = True
+            self._brigade_cache = None
+
+    def update_spectrum(self, dt):
+        """M7：双方频谱优势 → 数据链质量与侦察精度；每 0.5s 刷新。"""
+        cfg = ENEMY_WARFARE_CFG["spectrum"]
+        last = float(getattr(self, "_warfare_spectrum_t", -999.0))
+        if self.time - last < float(cfg["update_interval"]):
+            return
+        self._warfare_spectrum_t = self.time
+        station = self.brigade_alive_of(cfg["station_kind"])
+        vehicle = self.brigade_alive_of(cfg["vehicle_kind"])
+        ew = self.brigade_alive_of("ew")
+        micro = self.brigade_alive_of(cfg["micro_kind"])
+        enemy_power = (station * float(cfg["station_weight"])
+                       + vehicle * float(cfg["vehicle_weight"])
+                       + ew * float(cfg["ew_weight"])
+                       + micro * float(cfg["micro_weight"]))
+        support = sum(1 for f in self.fighters
+                      if not getattr(f, "dead", False) and getattr(f, "hp", 0.0) > 0.0
+                      and getattr(f, "role", "") == "support")
+        player_power = (float(cfg["player_base_power"])
+                        + support * float(cfg["player_support_weight"]))
+        adv = clamp((enemy_power - player_power) / max(1e-3, float(cfg["ratio_divisor"])),
+                    float(cfg["min"]), 1.0)
+        if adv >= 0.0:
+            enemy_link = 1.0 + adv * float(cfg["link_gain"])
+            enemy_recon = 1.0 + adv * float(cfg["recon_gain"])
+            player_recon = 1.0 - adv * float(cfg["player_recon_loss"])
+        else:
+            enemy_link = 1.0 + adv * float(cfg["link_loss"])
+            enemy_recon = 1.0 + adv * float(cfg["recon_loss"])
+            player_recon = 1.0 - adv * float(cfg["player_recon_gain"])
+        self.spectrum_info = {
+            "enemy": enemy_power, "player": player_power, "advantage": adv,
+            "enemy_power": enemy_power, "player_power": player_power,
+            "enemy_link_mult": clamp(enemy_link, 0.25, 2.0),
+            "enemy_recon_mult": clamp(enemy_recon, 0.25, 2.0),
+            "player_recon_mult": clamp(player_recon, 0.25, 2.0),
+            "support": support, "station": station, "vehicle": vehicle,
+        }
+
+    def _swarm_control_of(self, e):
+        cid = getattr(e, "swarm_control_id", 0)
+        if not cid:
+            return None
+        for c in self.enemies:
+            if c.id == cid and not c.dead and c.kind == ENEMY_WARFARE_CFG["swarm"]["control_kind"]:
+                return c
+        return None
+
+    def update_swarm(self, dt):
+        """M9：控制车补充蜂群/微型侦察机；控制车被毁后蜂群失联并溃散。"""
+        cfg = ENEMY_WARFARE_CFG["swarm"]
+        controls = self._warfare_units(cfg["control_kind"])
+        for c in controls:
+            if not hasattr(c, "swarm_cd"):
+                c.swarm_cd = random.uniform(0.0, float(cfg["spawn_interval"]))
+                c.micro_cd = random.uniform(0.0, float(cfg["spawn_interval"]))
+            c.swarm_cd = float(getattr(c, "swarm_cd", 0.0)) - dt
+            c.micro_cd = float(getattr(c, "micro_cd", 0.0)) - dt
+            swarms = [e for e in self.enemies if not e.dead
+                      and getattr(e, "kind", "") == cfg["swarm_kind"]
+                      and getattr(e, "swarm_control_id", 0) == c.id]
+            micros = [e for e in self.enemies if not e.dead
+                      and getattr(e, "kind", "") == cfg["micro_kind"]
+                      and getattr(e, "swarm_control_id", 0) == c.id]
+            if c.swarm_cd <= 0.0 and len(swarms) < int(cfg["swarms_per_control"]):
+                d = self.spawn_unit(cfg["swarm_kind"],
+                                    c.pos + Vector2(random.uniform(-1, 1), random.uniform(-1, 1))
+                                    * float(cfg["spawn_spread"]) * 0.35,
+                                    anchor=c.pos)
+                if d is not None:
+                    d.swarm_control_id = c.id
+                    d.anchor = c.pos.copy()
+                    d.role = "strike"
+                    d.speed = float(cfg["swarm_speed"])
+                c.swarm_cd = float(cfg["spawn_interval"])
+            if c.micro_cd <= 0.0 and len(micros) < int(cfg["micros_per_control"]):
+                d = self.spawn_unit(cfg["micro_kind"],
+                                    c.pos + Vector2(random.uniform(-1, 1), random.uniform(-1, 1))
+                                    * float(cfg["spawn_spread"]) * 0.5,
+                                    anchor=c.pos)
+                if d is not None:
+                    d.swarm_control_id = c.id
+                    d.anchor = c.pos.copy()
+                    d.speed = float(cfg["micro_speed"])
+                c.micro_cd = float(cfg["spawn_interval"])
+        now = float(self.time)
+        for e in self.enemies:
+            if e.dead or e.kind not in (cfg["swarm_kind"], cfg["micro_kind"]):
+                continue
+            ctrl = self._swarm_control_of(e)
+            if ctrl is None or getattr(e, "link_state", "online") == "lost":
+                if float(getattr(e, "swarm_lost_t", 0.0)) <= 0.0:
+                    e.swarm_lost_t = max(1e-3, now)
+                e.link_state = "lost"
+                if now - e.swarm_lost_t >= float(cfg["lost_duration"]):
+                    e.dead = True
+                    continue
+                away = e.pos - self.player.pos
+                if away.length_squared() < 1.0:
+                    away = Vector2(random.uniform(-1, 1), random.uniform(-1, 1))
+                e.pos += away.normalize() * e.speed * dt * 0.55
+                e.anchor = e.pos.copy()
+                continue
+            e.swarm_lost_t = 0.0
+            if e.kind == cfg["micro_kind"]:
+                ang = now * 0.55 + e.id * 2.399
+                target = ctrl.pos + Vector2(math.cos(ang), math.sin(ang)) * float(cfg["micro_circle"])
+                d = target - e.pos
+                if d.length_squared() > 16.0:
+                    e.pos += d.normalize() * min(e.speed * dt, d.length())
+                e.anchor = ctrl.pos.copy()
+                continue
+            # 自杀式无人机：冲玩家；超出控制范围先回到控制车附近
+            if e.pos.distance_to(ctrl.pos) > float(cfg["control_range"]):
+                d = ctrl.pos - e.pos
+                e.pos += d.normalize() * e.speed * dt
+                e.anchor = ctrl.pos.copy()
+                continue
+            d = self.player.pos - e.pos
+            if d.length_squared() > 1.0:
+                e.pos += d.normalize() * min(e.speed * dt, d.length())
+            if e.pos.distance_to(self.player.pos) <= float(cfg["swarm_detonate_radius"]) + self.player.radius:
+                self.hurt_player(float(cfg["swarm_damage"]), from_pos=e.pos)
+                self.spawn_particles(e.pos, (255, 180, 100), 10, speed=180, life=0.3)
+                e.dead = True
+
+    def update_air_defense(self, dt):
+        """M8：雷达车按威胁/频谱开关机；开机拦截，双方反辐射无人机沿辐射源攻击。"""
+        cfg = ENEMY_WARFARE_CFG["air_defense"]
+        spec = getattr(self, "spectrum_info", {}) or {}
+        adv = float(spec.get("advantage", 0.0))
+        fighters = [f for f in self.fighters
+                    if getattr(f, "hp", 0.0) > 0.0 and not getattr(f, "dead", False)]
+        radars = self._warfare_units(cfg["radar_kind"])
+        radar_alert = self.time < float(getattr(self, "m11_radar_alert_until", 0.0))
+        for r in radars:
+            r.radar_switch_t = float(getattr(r, "radar_switch_t", 0.0)) + dt
+            nearest = min((r.pos.distance_to(f.pos) for f in fighters), default=1e9)
+            if getattr(r, "radar_on", True):
+                if (not radar_alert and r.radar_switch_t >= float(cfg["min_on_time"])
+                        and (adv <= float(cfg["spectrum_on_above"])
+                             or nearest > float(cfg["switch_off_threat"]))):
+                    r.radar_on = False
+                    r.radar_switch_t = 0.0
+            else:
+                if (r.radar_switch_t >= float(cfg["min_off_time"])
+                        and ((adv > float(cfg["spectrum_on_above"])
+                              and nearest <= float(cfg["switch_on_threat"]))
+                             or (radar_alert and nearest <= float(cfg["switch_on_threat"])))):
+                    r.radar_on = True
+                    r.radar_switch_t = 0.0
+            if not getattr(r, "radar_on", True):
+                continue
+            r.radar_fire_cd = max(0.0, float(getattr(r, "radar_fire_cd", 0.0)) - dt)
+            if (r.radar_fire_cd <= 0.0 and fighters
+                    and nearest <= float(cfg["intercept_range"])):
+                tgt = min(fighters, key=lambda f: r.pos.distance_to(f.pos))
+                if r.pos.distance_to(tgt.pos) <= float(cfg["intercept_range"]):
+                    tgt.hp -= float(cfg["intercept_damage"])
+                    r.radar_fire_cd = float(cfg["intercept_interval"])
+                    self.spawn_particles(tgt.pos, (255, 210, 150), 3, speed=90, life=0.18)
+                    if tgt.hp <= 0.0 and tgt in self.fighters:
+                        self.on_player_fighter_lost(tgt)
+                        self.fighters.remove(tgt)
+            # 敌方反辐射：玩家持续照射时由开机雷达放飞
+            r.harm_cd = max(0.0, float(getattr(r, "harm_cd", 0.0)) - dt)
+            if (r.harm_cd <= 0.0
+                    and float(getattr(self, "emission", 0.0)) > 0.15
+                    and r.pos.distance_to(self.player.pos) <= float(cfg["enemy_harm_range"])):
+                r.harm_cd = float(cfg["harm_launch_interval"])
+                self.antirad_drones.append(AntiRadDrone(
+                    Vector2(r.pos), "enemy", None, float(cfg["enemy_harm_damage"]),
+                    float(cfg["enemy_harm_speed"]), float(cfg["harm_life"]),
+                    float(cfg["harm_hit_radius"])))
+        # 玩家反辐射无人机：由玩家舰载机群放飞，追开机雷达
+        self.player_harm_cd = max(0.0, float(getattr(self, "player_harm_cd", 0.0)) - dt)
+        on_radars = [r for r in radars if getattr(r, "radar_on", True) and not r.dead]
+        if self.player_harm_cd <= 0.0 and fighters and on_radars:
+            origin, target, best = None, None, 1e9
+            for r in on_radars:
+                for f in fighters:
+                    d = r.pos.distance_to(f.pos)
+                    if d <= float(cfg["harm_launch_range"]) and d < best:
+                        origin, target, best = f, r, d
+            if target is not None:
+                self.antirad_drones.append(AntiRadDrone(
+                    Vector2(origin.pos), "player", target, float(cfg["harm_damage"]),
+                    float(cfg["harm_speed"]), float(cfg["harm_life"]),
+                    float(cfg["harm_hit_radius"])))
+                self.player_harm_cd = float(cfg["harm_launch_interval"])
+
+    def update_antirad_drones(self, dt):
+        for d in self.antirad_drones:
+            d.update(dt, self)
+        self.antirad_drones = [d for d in self.antirad_drones if not d.dead]
+
+    def update_repair(self, dt):
+        """M10：抢修分队/维修无人机恢复受损单位，速度受保障与工程完整度影响。"""
+        cfg = ENEMY_WARFARE_CFG["repair"]
+        eng = self.enemy_engineering_full()
+        units = ([(self._warfare_units(cfg["ground_kind"]), cfg["ground_range"],
+                   cfg["ground_rate"], "ground_logistics")]
+                 + [(self._warfare_units(cfg["air_kind"]), cfg["air_range"],
+                     cfg["air_rate"], "air_logistics")])
+        for repairs, radius, rate, line in units:
+            line_full = self.enemy_brigade(line)
+            for r in repairs:
+                target = None
+                best = float(radius)
+                for t in self.enemies:
+                    if t.dead or t is r or getattr(t, "is_base", False):
+                        continue
+                    if t.hp >= t.max_hp * float(cfg["max_ratio"]) - 1e-3:
+                        continue
+                    if self.time - float(getattr(t, "last_damage_t", -999.0)) < float(cfg["damage_delay"]):
+                        continue
+                    d = r.pos.distance_to(t.pos)
+                    if d <= best:
+                        target, best = t, d
+                if target is None:
+                    continue
+                cap = target.max_hp * float(cfg["max_ratio"])
+                heal = (float(rate) * (0.40 + 0.60 * line_full)
+                        * (1.0 + float(cfg["engineering_rate_gain"]) * eng) * dt)
+                target.hp = min(cap, target.hp + max(0.0, heal))
+
+    def update_wrecks(self, dt):
+        """M10：残骸可被玩家拾取或敌方抢修单位回收，超时消失。"""
+        cfg = ENEMY_WARFARE_CFG["repair"]
+        repair_units = (self._warfare_units(cfg["ground_kind"])
+                        + self._warfare_units(cfg["air_kind"]))
+        alive = []
+        for w in self.wrecks:
+            w["age"] = float(w.get("age", 0.0)) + dt
+            if w["age"] >= float(w.get("ttl", cfg["wreck_lifetime"])):
+                continue
+            if self.player.pos.distance_to(w["pos"]) <= float(cfg["player_pickup_radius"]):
+                self.gold += float(cfg["player_wreck_gold"])
+                self.toast = "// 回收敌方残骸：+" + str(int(cfg["player_wreck_gold"])) + " 金"
+                self.toast_timer = 1.8
+                continue
+            if (repair_units
+                    and w["age"] >= float(cfg["enemy_salvage_delay"])
+                    and any(r.pos.distance_to(w["pos"]) <= float(cfg["enemy_salvage_radius"])
+                            for r in repair_units)):
+                lost = getattr(self, "brigade_lost", None)
+                if isinstance(lost, dict) and int(lost.get(w["kind"], 0)) > 0:
+                    lost[w["kind"]] = int(lost[w["kind"]]) - 1
+                    self._brigade_cache = None
+                continue
+            alive.append(w)
+        self.wrecks = alive
+
+    def _add_wreck(self, e):
+        """M10：敌单位残骸进入战场，供玩家或敌方抢修单位回收。"""
+        cfg = ENEMY_WARFARE_CFG["repair"]
+        if getattr(e, "is_base", False) or getattr(e, "recovered", False):
+            return
+        if e.kind in ("minefield", "suicide_drone", "micro_recon", "antirad_drone"):
+            return
+        wrapped = {"pos": Vector2(e.pos), "kind": e.kind, "age": 0.0,
+                   "ttl": float(cfg["wreck_lifetime"]), "value": float(cfg["wreck_value"])}
+        self.wrecks.append(wrapped)
+        if len(self.wrecks) > 32:
+            self.wrecks.pop(0)
+
     def _update_awacs_state(self, dt):
         if self.emp_timer > 0:
             self.emp_timer = max(0.0, self.emp_timer - dt)
@@ -9292,18 +12046,31 @@ class Game:
                 self.toast = t("toast_awacs_online"); self.toast_timer = 2.0
 
     def pick_air_wave(self, carrier, dist, q):
-        """按战场态势选这一波放什么机种（不再只放战斗机）。"""
+        """按战场态势 + 双线编制系数选这一波放什么机种。
+
+        重建/补给不足：攻击机与护航机权重下降，波次规模缩小；
+        侦察不足：被迫多放侦察机补眼，攻击机比例随之下降。
+        """
         wave = CSG_CFG["air_wave"]
-        # 体系缺眼睛：优先补侦察机
-        if q < wave["recon_quality"] and not any(e.is_aircraft and e.kind == "recon" and not e.dead
-                                                for e in self.enemies):
+        prof = self.brigade_air_wing_profile()
+        recon_need = ENEMY_BRIGADE_CFG["effects"]["air_wing"]["recon_need_below"]
+        # 体系缺眼睛：优先补侦察机（原有 AWACS 降级逻辑保留）
+        if (q < wave["recon_quality"] or prof["recon"] < recon_need) and not any(
+                e.is_aircraft and e.kind == "recon" and not e.dead
+                for e in self.enemies):
             return "recon"
         # 玩家放舰载机了：制空优先
         if self.fighters and random.random() < wave["fighter_vs_lpc"]:
             return "fighter"
-        if dist < wave["near_dist"]:
-            return random.choices(("strike", "fighter", "ew"), wave["weights_near"])[0]
-        return random.choices(("strike", "fighter", "ew"), wave["weights_far"])[0]
+        w = wave["weights_near"] if dist < wave["near_dist"] else wave["weights_far"]
+        kinds = ["strike", "fighter", "ew"]
+        weights = [w[0] * prof["strike_weight_mult"],
+                   w[1] * prof["fighter_weight_mult"], w[2]]
+        if prof["extra_recon"] > 0:
+            kinds.append("recon")
+            # 侦察编成缺编越重，越倾向派侦察机补眼；攻击机自然被挤占。
+            weights.append(0.75 * prof["extra_recon"] * (1.0 - prof["recon"] + 0.35))
+        return random.choices(kinds, weights)[0]
 
     def launch_squadron(self, carrier, kind, n):
         """整队放飞：一个编队 2–3 架，楔形散开，共享一个巡航环。"""
@@ -9313,9 +12080,11 @@ class Game:
             return []
         p = self.player
         base_ang = math.atan2(p.pos.y - carrier.pos.y, p.pos.x - carrier.pos.x)
+        prof = self.brigade_air_wing_profile()
         made = []
         for i in range(n):
-            off = (i - (n - 1) / 2.0) * sq["angle_step"]
+            off = ((i - (n - 1) / 2.0) * sq["angle_step"] * prof["spacing_mult"]
+                   * float(getattr(carrier, "link_spacing", 1.0)))
             ang = base_ang + off
             r = carrier.radius + sq["radius_base"] + abs(off) * sq["radius_step"]
             pos = carrier.pos + Vector2(math.cos(ang), math.sin(ang)) * r
@@ -9359,21 +12128,33 @@ class Game:
             d2 = e.anchor - e.pos
             if d2.length() > cfg["anchor_reset_dist"]:
                 e.anchor = e.pos.copy()
-        # 甲板作业
+        # 甲板作业（空天保障完整度降低 → 重建变慢、出击间隔变长）
+        prof = self.brigade_air_wing_profile()
         e.launch_cd = getattr(e, "launch_cd", 0.0) - dt
         e.rebuild_timer = getattr(e, "rebuild_timer", 0.0) + dt
+        rebuild_time = (CSG_CFG["carrier_rebuild"] / max(0.1, prof["rebuild_speed_mult"])
+                        * float(getattr(e, "link_fire_cd_mult", 1.0)))
         if getattr(e, "deck", 0) < getattr(e, "deck_max", CSG_CFG["carrier_deck"]):
-            if e.rebuild_timer >= CSG_CFG["carrier_rebuild"]:
+            if e.rebuild_timer >= rebuild_time:
                 e.rebuild_timer = 0.0
                 e.deck = getattr(e, "deck", 0) + 1
-        if e.launch_cd <= 0 and getattr(e, "deck", 0) > 0 and dist < cfg["launch_range"]:
+        air_collapsed = (getattr(self, "brigade_collapse", {}) or {}).get("air") in (
+            "routed", "removed")
+        if (e.launch_cd <= 0 and getattr(e, "deck", 0) > 0
+                and dist < cfg["launch_range"] and not air_collapsed):
             q = self.intel_quality()
             if q > cfg["launch_min_intel"]:
                 wave = self.pick_air_wave(e, dist, q)
-                n = min(getattr(e, "deck", 0), CSG_CFG["air_wing"].get(wave, 1))
+                base_n = CSG_CFG["air_wing"].get(wave, 1)
+                if wave == "recon" and prof["extra_recon"]:
+                    base_n += prof["extra_recon"]
+                n = min(getattr(e, "deck", 0),
+                        max(1, int(round(base_n * prof["wave_scale"]))))
                 self.launch_squadron(e, wave, n)
-                e.launch_cd = CSG_CFG["carrier_launch_cd"] * (
-                    cfg["launch_slow_penalty"] if q < cfg["launch_slow_below"] else 1.0)
+                e.launch_cd = (CSG_CFG["carrier_launch_cd"] * prof["launch_cd_mult"]
+                               * float(getattr(e, "link_fire_cd_mult", 1.0))
+                               * (cfg["launch_slow_penalty"]
+                                  if q < cfg["launch_slow_below"] else 1.0))
         a = e.pos - p.pos
         if a.length_squared() > 1:
             e.angle = math.atan2(a.y, a.x)
@@ -9385,17 +12166,25 @@ class Game:
                       stop_dist=cfg["follow_stop_dist"])
         if not e.has_player_info or self.intel_quality() < cfg["intel_min"]:
             return
+        if not self.m11_can_engage(e, None):
+            return
         dist = e.pos.distance_to(p.pos)
         if dist > cfg["fire_range"]:
             return
         e.fire_cd -= dt
         if e.fire_cd <= 0 and e.ammo > 0:
             e.fire_cd = cfg["fire_cd"] * (
-                cfg["awacs_penalty"] if self.awacs_down_timer > 3.0 else 1.0)
+                cfg["awacs_penalty"] if self.awacs_down_timer > 3.0 else 1.0) \
+                * self.brigade_escort_cd_mult() \
+                * float(getattr(e, "link_fire_cd_mult", 1.0))
             e.ammo -= 1
             base = p.pos - e.pos
             if base.length_squared() > 1:
                 base.normalize_ip()
+                extra = max(0.0, self.enemy_spread_factor(e) - 1.0)
+                if extra > 0.0:
+                    deg = ENEMY_BRIGADE_NET_CFG["link"]["ship_spread_deg"] * extra
+                    base = base.rotate(random.uniform(-deg, deg))
                 self.projectiles.append(Projectile(
                     e.pos + base * (e.radius + cfg["muzzle_offset"]), base * cfg["shot_speed"],
                     cfg["shot_damage"] * e.dmg_scale, cfg["shot_pierce"],
@@ -9410,16 +12199,25 @@ class Game:
                       stop_dist=cfg["follow_stop_dist"])
         if not e.has_player_info or e.ammo <= 0:
             return
+        if not self.m11_can_engage(e, None):
+            return
         dist = e.pos.distance_to(p.pos)
         if dist > cfg["fire_range"]:
             return
         e.fire_cd -= dt
         if e.fire_cd <= 0:
             e.fire_cd = cfg["fire_cd"] * (
-                cfg["awacs_penalty"] if self.awacs_down_timer > 3.0 else 1.0)
+                cfg["awacs_penalty"] if self.awacs_down_timer > 3.0 else 1.0) \
+                * self.brigade_escort_cd_mult() \
+                * float(getattr(e, "link_fire_cd_mult", 1.0))
             e.ammo -= 1
+            extra = max(0.0, self.enemy_spread_factor(e) - 1.0)
+            aim = Vector2(p.pos)
+            if extra > 0.0:
+                sp = ENEMY_BRIGADE_NET_CFG["link"]["missile_spread"] * extra
+                aim += Vector2(random.uniform(-sp, sp), random.uniform(-sp, sp))
             self.enemy_missiles.append(EnemyMissile(
-                e.pos.copy(), p, cfg["missile_damage"] * e.dmg_scale,
+                e.pos.copy(), aim, cfg["missile_damage"] * e.dmg_scale,
                 speed=cfg["missile_speed"]))
 
     def update_frigate(self, e, dt):
@@ -9429,19 +12227,24 @@ class Game:
                       stop_dist=cfg["follow_stop_dist"])
         if not e.has_player_info or e.ammo <= 0:
             return
+        if not self.m11_can_engage(e, None):
+            return
         dist = e.pos.distance_to(p.pos)
         if dist > BALANCE["phalanx_fire_range"]:
             return
         e.fire_cd -= dt
         if e.fire_cd <= 0:
-            e.fire_cd = random.uniform(*cfg["fire_cd"])
+            e.fire_cd = (random.uniform(*cfg["fire_cd"]) * self.brigade_escort_cd_mult()
+                         * float(getattr(e, "link_fire_cd_mult", 1.0)))
             e.ammo -= 1
             dirv = p.pos - e.pos
             if dirv.length_squared() < 1:
                 return
             dirv.normalize_ip()
+            fire_spread = self.brigade_air_precision() * self.enemy_spread_factor(e)
             for _ in range(cfg["burst"]):
-                spread = dirv.rotate(random.uniform(-cfg["spread"], cfg["spread"]))
+                spread = dirv.rotate(random.uniform(-cfg["spread"] * fire_spread,
+                                                    cfg["spread"] * fire_spread))
                 self.projectiles.append(Projectile(
                     e.pos.copy(), spread * cfg["shot_speed"],
                     cfg["shot_damage"] * e.dmg_scale, 0,
@@ -9452,6 +12255,8 @@ class Game:
         p = self.player
         if not e.has_player_info or e.ammo <= 0:
             return
+        if not self.m11_can_engage(e, None):
+            return
         cfg = SIEGE_AI_CFG["artillery"]
         q = self.intel_quality()
         max_range = cfg["range_high_intel"] if q > cfg["intel_break"] else cfg["range_low_intel"]
@@ -9460,11 +12265,16 @@ class Game:
         e.fire_cd -= dt
         if e.fire_cd > 0:
             return
+        gcfg = ENEMY_BRIGADE_CFG["effects"]["ground"]
+        logi = self.enemy_brigade("ground_logistics")
         e.fire_cd = random.uniform(*cfg["fire_cd"]) * (
-            cfg["low_intel_cd_mult"] if q < cfg["intel_break"] else 1.0)
+            cfg["low_intel_cd_mult"] if q < cfg["intel_break"] else 1.0) * (
+            1.0 + (1.0 - logi) * gcfg["artillery_cd_gain_logistics"]) * (
+            float(getattr(e, "link_fire_cd_mult", 1.0)))
         e.ammo -= 1
         aim = (e.last_known_pos if e.last_known_pos else p.pos).copy()
-        spread = cfg["spread_high"] if q > cfg["intel_break"] else cfg["spread_low"]
+        spread = (cfg["spread_high"] if q > cfg["intel_break"] else cfg["spread_low"]) \
+            * self.brigade_ground_precision() * self.enemy_spread_factor(e)
         aim += Vector2(random.uniform(-spread, spread), random.uniform(-spread, spread))
         d = aim - e.pos
         if d.length_squared() < 1:
@@ -9504,9 +12314,12 @@ class Game:
                 if best in self.projectiles:
                     self.projectiles.remove(best)
                 return
-        # 2) 打击玩家战机
+        # 2) 打击玩家战机（需要报告授权或已进入自卫窗口）
         tgt = None
         bd = cfg["air_range"] ** 2
+        if not self.m11_can_engage(e, None):
+            tgt = None
+            bd = -1.0
         for f in self.fighters:
             d2 = f.pos.distance_squared_to(e.pos)
             if d2 < bd:
@@ -9520,9 +12333,10 @@ class Game:
                     e.pos + dirv * 18, dirv * cfg["air_speed"],
                     cfg["air_damage"] * e.dmg_scale, 0,
                     color=(150, 220, 255), radius=3, life=1.0, owner="enemy"))
-        # 3) 对玩家齐射（弹药耗尽则只剩防空与驻守）
+        # 3) 对玩家齐射（弹药耗尽则只剩防空与驻守；需报告授权/自卫）
         e.fire_cd -= dt
         if (not dry and e.has_player_info and e.fire_cd <= 0
+                and self.m11_can_engage(e, None)
                 and e.pos.distance_to(p.pos) < BALANCE["phalanx_fire_range"]):
             e.fire_cd = random.uniform(*cfg["volley_cd"])
             if e.max_ammo > 0:
@@ -9550,6 +12364,8 @@ class Game:
     def update_spg(self, e, dt):
         """自行火炮：保持距离 → 架设 → 单发射击 → 装填 → 转移阵地。"""
         p = self.player
+        if not self.m11_can_engage(e, None):
+            return
         cfg = SIEGE_AI_CFG["spg"]
         d = p.pos - e.pos
         dist = max(1.0, d.length())
@@ -9642,7 +12458,12 @@ class Game:
         home = e.home
         cfg = AIR_AI_CFG
         atk = cfg["attack"]
+        prof = self.brigade_air_wing_profile()
         e.fuel -= dt
+        # M3：舰载机合成营溃散，立即退出进攻并返航。
+        if getattr(e, "collapse_state", "") in ("routed", "removed") \
+                and e.air_state != "return":
+            e.air_state = "return"
         if e.air_state == "takeoff":
             e.takeoff_timer -= dt
             if home is not None:
@@ -9686,7 +12507,8 @@ class Game:
             e.detection_range = cfg["detect_range"]["ew"]
         # 盘旋 / 接敌
         if e.air_state == "patrol":
-            e.orbit_angle += dt * cfg["orbit_speed"]
+            e.orbit_angle += (dt * cfg["orbit_speed"] * prof["orbit_speed_mult"]
+                              * float(getattr(e, "link_coord_mult", 1.0)))
             if getattr(e, "is_escort", False) and home is not None and not home.dead:
                 # 护航机绕预警机盘旋，而不是绕玩家——玩家逼近才接敌
                 e.orbit_radius = AWACS_ESCORT["orbit"]
@@ -9716,7 +12538,8 @@ class Game:
             elif e.kind in ("strike", "fighter") and e.ammo > 0:
                 se = cfg["strike_engage"]
                 if e.pos.distance_to(p.pos) < se["player_range"] \
-                        and self.intel_quality() > se["min_intel"]:
+                        and self.intel_quality() > se["min_intel"] \
+                        and self.m11_can_engage(e, None):
                     e.air_state = "attack"
                     e.attack_target = None
                     e.attack_run = se["run"]
@@ -9730,6 +12553,7 @@ class Game:
                     if isinstance(tgt, PlayerFighter):
                         tgt.hp -= atk["player_fighter_dmg"]
                         if tgt.hp <= 0 and tgt in self.fighters:
+                            self.on_player_fighter_lost(tgt)
                             self.fighters.remove(tgt)
                     else:
                         tgt.dead = True
@@ -9759,10 +12583,12 @@ class Game:
             if dist < atk["fire_range"] and e.ammo > 0:
                 e.ammo -= 1
                 base = d / max(1.0, dist)
+                # 侦察—火力链：空中侦察完整度下降 → 精确射击退化为区域散布
+                fire_spread = self.brigade_air_precision() * self.enemy_spread_factor(e)
                 if e.kind == "strike":
                     for i in range(atk["strike_shots"]):
-                        rv = base.rotate(random.uniform(-atk["strike_spread"],
-                                                        atk["strike_spread"]))
+                        rv = base.rotate(random.uniform(-atk["strike_spread"] * fire_spread,
+                                                        atk["strike_spread"] * fire_spread))
                         self.projectiles.append(Projectile(
                             e.pos.copy(), rv * atk["strike_speed"],
                             atk["strike_damage"] * e.dmg_scale, 0,
@@ -9770,8 +12596,8 @@ class Game:
                             shape="rect", bullet_size=(10, 5), splash=atk["strike_splash"]))
                 else:
                     for i in range(atk["fighter_shots"]):
-                        rv = base.rotate(random.uniform(-atk["fighter_spread"],
-                                                        atk["fighter_spread"]))
+                        rv = base.rotate(random.uniform(-atk["fighter_spread"] * fire_spread,
+                                                        atk["fighter_spread"] * fire_spread))
                         self.projectiles.append(Projectile(
                             e.pos.copy(), rv * atk["fighter_speed"],
                             atk["fighter_damage"] * e.dmg_scale, 0,
@@ -9884,7 +12710,7 @@ class Game:
             "enemy_budget": 0.0, "enemy_cd": 0.0,
             "next_false_alarm": 0.0, "false_alarms": 0, "detonations": 0,
             "dead_hand_queue": [], "last_event_t": 0.0, "alert_recover_t": 0.0,
-            "auto_exchange_cd": 0.0,
+            "auto_exchange_cd": 0.0, "n1_gate_t": 0.0,
             # NC3：指挥链中断后的 AUTONOMOUS 延迟发射队列 / 敌方死手反击队列
             "autonomous_queue": [], "autonomous_launches": 0,
             "enemy_dead_hand_queue": [],
@@ -10080,16 +12906,28 @@ class Game:
         levels = self.enemy_network_levels()
         lv = int(getattr(e, "net_level", 0) or 0)
         if lv <= 0:
-            return "linked"
-        if lv == 1:
-            return "linked" if 0 in levels else "autonomous"
-        return "linked" if (0 in levels and 1 in levels) else "silent"
+            state = "linked"
+        elif lv == 1:
+            state = "linked" if 0 in levels else "autonomous"
+        else:
+            state = "linked" if (0 in levels and 1 in levels) else "silent"
+        # 地面指挥链被打断：仍连线的节点退入既有 AUTONOMOUS（更慢、散布更大），
+        # 不改写原有网络层级判定，只复用其语义。
+        if state == "linked" and self.enemy_brigade("ground_command") < \
+                ENEMY_BRIGADE_CFG["effects"]["nuclear"]["autonomous_command_below"]:
+            return "autonomous"
+        return state
 
     def enemy_network_budget_mult(self):
         levels = self.enemy_network_levels()
-        return (ENEMY_NET_CFG["budget_base"]
+        base = (ENEMY_NET_CFG["budget_base"]
                 + ENEMY_NET_CFG["budget_per_level"] * (1 if 0 in levels else 0)
                 + ENEMY_NET_CFG["budget_per_level"] * (1 if 1 in levels else 0))
+        # 指挥完整度下降 → 核预算上限下降（N1/N2 现有状态机不变）
+        ncfg = ENEMY_BRIGADE_CFG["effects"]["nuclear"]
+        cmd = self.brigade_command_avg()
+        # M5：双线授权系数叠加到既有预算上限；不改 L0/L1/L2 网络状态语义。
+        return base * max(ncfg["command_speed_floor"], cmd * self.brigade_nuclear_auth())
 
     def enemy_base_network_destroyed(self, e):
         """基地被毁后的网络连锁：L0 毁触发死手；L1 毁使前沿基地失授权。"""
@@ -10449,6 +13287,30 @@ class Game:
             self.sound.play("silo-alarm-short.ogg", cfg["volume"], cfg["interval"])
 
     # ---- 敌方基地 / 敌方武库舰 / 核战自动交换 / 核坦协同 ----
+    def spawn_warfare_nodes(self):
+        """M6–M10：为每个敌方基地挂接工程/抢修/频谱/防空/集群节点。"""
+        cfg = ENEMY_WARFARE_CFG
+        jobs = [
+            ("ground_recon", 165.0, 0.55),
+            (cfg["engineering"]["squad_kind"], 190.0, 0.15),
+            (cfg["repair"]["ground_kind"], 230.0, 0.70),
+            (cfg["spectrum"]["station_kind"], 150.0, 1.25),
+            (cfg["engineering"]["mobile_command_kind"], 310.0, 1.85),
+            (cfg["spectrum"]["vehicle_kind"], 270.0, 2.35),
+            (cfg["air_defense"]["radar_kind"], 205.0, 2.95),
+            (cfg["swarm"]["control_kind"], 330.0, 3.55),
+            (cfg["repair"]["air_kind"], 255.0, 4.10),
+        ]
+        for b in self.brigade_bases_alive():
+            for kind, radius, phase in jobs:
+                ang = phase + random.uniform(-0.12, 0.12)
+                pos = (b.pos + Vector2(math.cos(ang), math.sin(ang))
+                       * (radius + random.uniform(-18.0, 18.0)))
+                e = self.spawn_unit(kind, pos, anchor=b.pos)
+                if e is not None:
+                    e.anchor = Vector2(b.pos)
+                    e.has_player_info = False
+
     def spawn_enemy_bases(self, count=None):
         """在星区深处生成若干敌方基地（类似殖民地的固定设施群）。"""
         cfg = ENEMY_BASE_CFG
@@ -10474,6 +13336,9 @@ class Game:
                    for poly in territory.values()):
                 continue
             fac = {k: 1 for k in cfg["facilities"]}
+            # 外围保障/指挥节点（含空天节点）也纳入设施状态，供双线编制系数读取
+            for fid in ENEMY_BASE_SUPPORT_TYPES:
+                fac.setdefault(fid, 1)
             fac["silo"] = random.randint(1, 2)
             hp = cfg["hp"] * scale
             b = Enemy(pos, hp, 0.0, cfg["radius"], VISUAL["red"],
@@ -10509,6 +13374,8 @@ class Game:
             ang = random.uniform(0, math.tau)
             off = Vector2(math.cos(ang), math.sin(ang)) * ENEMY_MOBILE_LAUNCHER_CFG["orbit_radius"]
             self.spawn_enemy_mobile_launcher(b.pos + off, anchor=b.pos)
+        # M6–M10 旅属工程/抢修/频谱/防空/集群节点
+        self.spawn_warfare_nodes()
         return made
 
     def spawn_enemy_arsenal(self, pos, anchor=None):
@@ -10566,20 +13433,25 @@ class Game:
         target = (min(cols, key=lambda c: e.pos.distance_squared_to(c.pos))
                   if cols else None)
         if e.arsenal_prep > 0.0:
-            if not in_nuclear or net_state == "silent":
+            if not in_nuclear or net_state == "silent" or not self.m11_can_engage(e, None):
                 e.arsenal_prep = 0.0
             else:
                 e.arsenal_prep -= dt
                 if e.arsenal_prep <= 0.0:
                     e.arsenal_prep = 0.0
                     mult = 1.35 if net_state == "autonomous" else 1.0
-                    e.base_arsenal_cd = random.uniform(*cfg["salvo_interval"]) * mult
+                    e.base_arsenal_cd = (random.uniform(*cfg["salvo_interval"]) * mult
+                                         * self.brigade_nuclear_launch_mult())
                     if (target is not None
                             and e.pos.distance_to(target.pos) <= cfg["target_reach"]):
                         en = NUCLEAR_CFG["enemy"]
                         warn = self.nuclear_enemy_warn(*en["warn_tactical"])
-                        tgt = target.pos + Vector2(random.uniform(-90, 90),
-                                                   random.uniform(-90, 90))
+                        gspread = 90.0 * self.brigade_ground_precision() \
+                            * self.enemy_spread_factor(e) * self.brigade_nuclear_spread_mult()
+                        if net_state == "autonomous":
+                            gspread *= ENEMY_BRIGADE_NET_CFG["nuclear"]["autonomous_spread_mult"]
+                        tgt = target.pos + Vector2(random.uniform(-gspread, gspread),
+                                                   random.uniform(-gspread, gspread))
                         self.spawn_incoming_nuke(
                             "tactical", e.pos + Vector2(0, -12), tgt,
                             "enemy", warn=warn)
@@ -10589,10 +13461,11 @@ class Game:
         else:
             e.base_arsenal_cd = max(0.0, float(getattr(e, "base_arsenal_cd", 0.0)) - dt)
             if (in_nuclear and net_state != "silent" and e.base_arsenal_cd <= 0.0
-                    and target is not None
+                    and target is not None and self.m11_can_engage(e, None)
                     and e.pos.distance_to(target.pos) <= cfg["target_reach"]):
-                e.arsenal_prep = cfg["prep_time"] * (
+                e.arsenal_prep = (cfg["prep_time"] * (
                     1.35 if net_state == "autonomous" else 1.0)
+                    * self.brigade_nuclear_launch_mult())
                 self.toast = "// 敌方移动发射车：核弹装订中"
                 self.toast_timer = 1.4
 
@@ -10604,6 +13477,14 @@ class Game:
             return 0
         cfg = ENEMY_BASE_CFG
         n = cfg["armor_push_count"] if count is None else int(count)
+        gcfg = ENEMY_BRIGADE_CFG["effects"]["ground"]
+        logi = self.enemy_brigade("ground_logistics")
+        armor = self.enemy_brigade("armor_battalion")
+        # 保障不足/装甲营缺编：推进集群减编、掉速；指挥受损：队形横向散开。
+        support = 0.5 * (logi + armor)
+        n = max(1, int(round(n * (gcfg["armor_push_count_floor"]
+                                  + (1.0 - gcfg["armor_push_count_floor"]) * support))))
+        move_mult, spread = self.brigade_armor_state()
         made = 0
         for i in range(n):
             ang = random.uniform(0, math.tau)
@@ -10616,6 +13497,8 @@ class Game:
             e.nuke_push_target = colony
             e.last_known_pos = colony.pos.copy()
             e.has_player_info = True
+            e.brigade_move_mult = move_mult
+            e.brigade_spread = spread
             made += 1
         if made:
             self.toast = "// 敌方核坦协同：装甲集群开始突击"
@@ -10626,7 +13509,7 @@ class Game:
         """敌方基地：自卫炮 + 核战时自动向玩家殖民地投核弹 + 派出核坦协同集群。"""
         cfg = ENEMY_BASE_CFG
         e.base_gun_cd = max(0.0, float(getattr(e, "base_gun_cd", 0.0)) - dt)
-        if e.base_gun_cd <= 0.0:
+        if e.base_gun_cd <= 0.0 and self.m11_can_engage(e, None):
             tgt = None
             bd = cfg["gun_range"] ** 2
             for a in self.allies:
@@ -10651,6 +13534,11 @@ class Game:
                 dirv = tgt.pos - e.pos
                 if dirv.length_squared() > 1:
                     dirv.normalize_ip()
+                    extra = max(0.0, self.enemy_spread_factor(e) - 1.0)
+                    if extra > 0.0:
+                        ang = random.uniform(-cfg["gun_spread_deg"] * extra,
+                                             cfg["gun_spread_deg"] * extra)
+                        dirv = dirv.rotate(ang)
                     self.projectiles.append(Projectile(
                         e.pos + dirv * (e.radius + 4), dirv * 780.0,
                         cfg["gun_dmg"] * e.dmg_scale, 1,
@@ -10663,17 +13551,23 @@ class Game:
                           or self.nuclear_enemy_active())
         net_state = self.enemy_network_state(e)
         e.base_nuke_cd = max(0.0, float(getattr(e, "base_nuke_cd", 0.0)) - dt)
-        if in_nuclear_war and net_state != "silent" and e.base_nuke_cd <= 0.0:
+        if (in_nuclear_war and net_state != "silent" and e.base_nuke_cd <= 0.0
+                and self.m11_can_engage(e, None)):
             cols = [c for c in self.colonies
                     if c.hp > 0 and not getattr(c, "lost", False)]
             if cols:
                 interval = random.uniform(*cfg["nuke_interval"])
                 if net_state == "autonomous":
                     interval *= ENEMY_NET_CFG["autonomous_interval_mult"]
+                interval *= self.brigade_nuclear_launch_mult()
                 e.base_nuke_cd = interval
                 c = random.choice(cols)
-                tgt = c.pos + Vector2(random.uniform(-120, 120),
-                                      random.uniform(-120, 120))
+                gspread = (120.0 * self.brigade_ground_precision()
+                           * self.enemy_spread_factor(e) * self.brigade_nuclear_spread_mult())
+                if net_state == "autonomous":
+                    gspread *= ENEMY_BRIGADE_NET_CFG["nuclear"]["autonomous_spread_mult"]
+                tgt = c.pos + Vector2(random.uniform(-gspread, gspread),
+                                      random.uniform(-gspread, gspread))
                 kind = ("strategic" if (net_state == "linked"
                                         and int(e.base_fac.get("silo", 0)) >= 2
                                         and random.random() < 0.45) else "tactical")
@@ -10729,21 +13623,25 @@ class Game:
         # ---- 核齐射：只有进入核战争（N2+ / 无限制协议）才允许装订与发射 ----
         in_nuclear = self.nuclear_war_active()
         if e.arsenal_prep > 0.0:
-            if not in_nuclear:
+            if not in_nuclear or not self.m11_can_engage(e, None):
                 e.arsenal_prep = 0.0
             else:
                 e.arsenal_prep -= dt
                 if e.arsenal_prep <= 0.0:
                     e.arsenal_prep = 0.0
-                    e.base_arsenal_cd = random.uniform(*ARSENAL_CFG["salvo_interval"]) * 1.2
+                    e.base_arsenal_cd = (random.uniform(*ARSENAL_CFG["salvo_interval"]) * 1.2
+                                         * self.brigade_nuclear_launch_mult())
                     if target is not None:
                         kind = ("strategic" if random.random() < ARSENAL_CFG["strategic_chance"]
                                 else "tactical")
                         en = NUCLEAR_CFG["enemy"]
                         warn = self.nuclear_enemy_warn(*(en["warn_strategic"] if kind == "strategic"
                                                          else en["warn_tactical"]))
-                        tgt = target.pos + Vector2(random.uniform(-120, 120),
-                                                   random.uniform(-120, 120))
+                        aspread = (120.0 * self.brigade_air_precision()
+                                   * self.enemy_spread_factor(e)
+                                   * self.brigade_nuclear_spread_mult())
+                        tgt = target.pos + Vector2(random.uniform(-aspread, aspread),
+                                                   random.uniform(-aspread, aspread))
                         self.spawn_incoming_nuke(kind, e.pos + Vector2(0, -20), tgt,
                                                  "enemy", warn=warn)
                         self.play_silo_sequence()
@@ -10753,8 +13651,9 @@ class Game:
         else:
             e.base_arsenal_cd = max(0.0, float(getattr(e, "base_arsenal_cd", 0.0)) - dt)
             if (in_nuclear and e.base_arsenal_cd <= 0.0 and target is not None
+                    and self.m11_can_engage(e, None)
                     and e.pos.distance_to(target.pos) <= ARSENAL_CFG["target_reach"]):
-                e.arsenal_prep = ARSENAL_CFG["prep_time"]
+                e.arsenal_prep = ARSENAL_CFG["prep_time"] * self.brigade_nuclear_launch_mult()
                 self.toast = "// 敌方武库舰核弹装订中"
                 self.toast_timer = 1.4
 
@@ -10941,6 +13840,8 @@ class Game:
         cd *= ph["enemy_cd"] * NUCLEAR_CFG["alert"]["enemy_cd_mult"].get(
             self.nuclear_alert_level(), 1.0)
         cd *= float(self.enemy_posture_info()[1]["cd_mult"])
+        ncfg = ENEMY_BRIGADE_CFG["effects"]["nuclear"]
+        cd *= 1.0 + (1.0 - self.brigade_command_avg()) * ncfg["enemy_cd_gain_command"]
         st["enemy_cd"] = cd
         self.toast = "// 敌方核打击预警：拦截或规避"; self.toast_timer = 3.0
         return True
@@ -11065,7 +13966,7 @@ class Game:
                         self.nuke_stock["tactical"] = self.nuke_stock.get("tactical", 0) + 1
                         self.toast = "// 核工厂：母舰战术核已补充"
                         self.toast_timer = 2.0
-        # N1 危机触发：建成核资产
+        # N1 危机触发：建成核资产（新增指挥门槛计时；不改变 N1/N2 状态语义）
         if int(st.get("alert", 5)) >= 5 and not st.get("player_used"):
             has_asset = bool(self.modules.get("nuke")) and (
                 any(c.hp > 0 and not getattr(c, "lost", False) and
@@ -11076,12 +13977,31 @@ class Game:
                     for c in self.colonies)
                 or (self.perimeter.get("active") and self.perimeter.get("level", 0) >= 3))
             if has_asset:
-                st["alert"] = 4
-                st["phase"] = max(int(st.get("phase", 0)), 1)
-                st["last_event_t"] = self.time
-                st["enemy_budget"] = max(float(st.get("enemy_budget", 0.0)), 1.0)
-                self.toast = "// 核警戒：敌方注意到你的核资产，进入危机阶段"
-                self.toast_timer = 3.0
+                ncfg = ENEMY_BRIGADE_CFG["effects"]["nuclear"]
+                # M5：授权链完整时保持原有“建成核资产即进入 N1”的语义；
+                # 仅当指挥授权不足时，才按指挥完整度拉长 N1 门槛推进。
+                auth = self.brigade_nuclear_auth()
+                if auth >= 0.999:
+                    st["n1_gate_t"] = 0.0
+                    trigger_n1 = True
+                else:
+                    rate = max(ncfg["command_speed_floor"],
+                               self.brigade_command_avg() * auth)
+                    if self.time < float(getattr(self, "m11_nuclear_alert_until", 0.0)):
+                        rate *= 1.0 + float(ENEMY_CONTACT_CFG["hooks"]["nuclear_speed_bonus"])
+                    gate = ncfg["n1_gate_time"] / rate
+                    st["n1_gate_t"] = float(st.get("n1_gate_t", 0.0)) + dt
+                    trigger_n1 = st["n1_gate_t"] >= gate
+                if trigger_n1:
+                    st["n1_gate_t"] = 0.0
+                    st["alert"] = 4
+                    st["phase"] = max(int(st.get("phase", 0)), 1)
+                    st["last_event_t"] = self.time
+                    st["enemy_budget"] = max(float(st.get("enemy_budget", 0.0)), 1.0)
+                    self.toast = "// 核警戒：敌方注意到你的核资产，进入危机阶段"
+                    self.toast_timer = 3.0
+            else:
+                st["n1_gate_t"] = 0.0
         # 敌方核预算恢复
         e = N["enemy"]
         if self.nuclear_enemy_active():
@@ -11089,8 +14009,11 @@ class Game:
             cap = (e["max_budget"] * ph["enemy_budget"]
                    * self.enemy_network_budget_mult()
                    * float(self.enemy_posture_info()[1]["budget_mult"]))
+            ncfg = ENEMY_BRIGADE_CFG["effects"]["nuclear"]
+            cmd = max(ncfg["command_speed_floor"],
+                      self.brigade_command_avg() * self.brigade_nuclear_auth())
             st["enemy_budget"] = min(cap, float(st.get("enemy_budget", 0.0))
-                                     + dt / max(1.0, e["budget_regen"]))
+                                     + dt / max(1.0, e["budget_regen"] / cmd))
         self.update_nuclear_enemy(dt)
         # 误报
         if int(st.get("phase", 0)) >= 1:
@@ -11152,7 +14075,7 @@ class Game:
                     self.toast = "// 死手：自动报复弹头升空"; self.toast_timer = 2.6
 
     # ========================================================
-    #  威胁等级 / 精英 / 主动技能 / 研究点
+    #  威胁等级 / 精英
     # ========================================================
     def threat_mult(self, key):
         lv = int(clamp(self.threat["level"], 0, THREAT_CFG["level_cap"]))
@@ -11248,172 +14171,12 @@ class Game:
                 self.player_marked = True
         e.shield = min(e.max_shield, e.shield + aur["self_shield_regen"] * dt)
 
-    def activate_skill(self, name):
-        cfg = SKILL_CFG.get(name)
-        if cfg is None or self.skills.get(name, 0.0) > 0:
-            return False
-        p = self.player
-        if name == "dash":
-            f = p.facing.normalize() if p.facing.length_squared() > 0 else Vector2(1, 0)
-            p.pos += f * cfg["dist"]
-            p.velocity += f * p.speed * 0.5
-            self.invuln = max(self.invuln, cfg["invuln"])
-            self.spawn_particles(p.pos, cfg["color"], 12, speed=220, life=0.35)
-        elif name == "burst":
-            if p.shield <= 0:
-                return False
-            p.shield = 0.0
-            p.shield_regen_timer = p.shield_regen_delay
-            self.invuln = max(self.invuln, cfg["invuln"])
-            for e in self.enemies:
-                if e.dead:
-                    continue
-                d = e.pos - p.pos
-                if d.length() <= cfg["radius"] + e.radius:
-                    self.damage_enemy(e, cfg["damage"], shield_break=True)
-                    if d.length_squared() > 1:
-                        e.kb = d.normalize() * cfg["push"]
-            self.spawn_particles(p.pos, cfg["color"], 26, speed=320, life=0.6)
-            self.shake = max(self.shake, 8)
-        elif name == "emp":
-            self.spawn_particles(p.pos, cfg["color"], 30, speed=360, life=0.7)
-            self.shake = max(self.shake, 5)
-            for e in self.enemies:
-                if e.dead:
-                    continue
-                if e.pos.distance_to(p.pos) <= cfg["radius"] + e.radius:
-                    e.stun_timer = max(getattr(e, "stun_timer", 0.0), cfg["stun"])
-                    e.is_searching = False; e.is_locking = False
-        elif name == "slow":
-            self.time_slow_t = cfg["duration"]
-            for e in self.enemies:
-                if e.dead:
-                    continue
-                if e.pos.distance_to(p.pos) <= cfg["radius"] + e.radius:
-                    self.apply_enemy_slow(e, cfg["factor"], cfg["duration"])
-        elif name == "summon":
-            self.summon_support(cfg)
-        self.skills[name] = cfg["cd"]
-        return True
-
     def apply_enemy_slow(self, e, factor, duration):
         """减速：保存原速度，倍率乘入 speed；到期在 update_enemies 里还原。"""
         if getattr(e, "slow_orig", None) is None:
             e.slow_orig = e.speed
         e.speed = e.slow_orig * factor
         e.slow_timer = max(getattr(e, "slow_timer", 0.0), duration)
-
-    def summon_support(self, cfg):
-        """召唤支援：放飞 N 架临时舰载机，ttl 到期自动返航。"""
-        p = self.player
-        made = 0
-        for _ in range(int(cfg["count"])):
-            ang = random.uniform(0, math.tau)
-            pos = p.pos + Vector2(math.cos(ang), math.sin(ang)) * cfg["spawn_radius"]
-            nf = PlayerFighter(pos, p, cfg["kind"])
-            nf.squad_id = 0
-            nf.ttl = cfg["ttl"]
-            nf.state = "attack"
-            self.fighters.append(nf)
-            made += 1
-        self.spawn_particles(p.pos, cfg["color"], 16, speed=220, life=0.4)
-        self.toast = "// 支援编队已放飞 ×%d" % made; self.toast_timer = 1.6
-
-    def try_board(self):
-        """登舰突击：对贴近的非航空单位发起一次高伤、短暂无敌的接舷战。"""
-        cfg = SKILL_CFG["board"]
-        cd = self.skills.get("board", 0.0)
-        if cd > 0:
-            self.toast = t("toast_board_cd", t=cd); self.toast_timer = 1.2
-            return False
-        p = self.player
-        best, bd = None, (cfg["range"] + p.radius) ** 2
-        for e in self.enemies:
-            if e.dead or e.is_aircraft:
-                continue
-            d2 = e.pos.distance_squared_to(p.pos)
-            if d2 < bd:
-                bd, best = d2, e
-        if best is None:
-            self.toast = t("toast_board_none"); self.toast_timer = 1.2
-            return False
-        self.board_target = best
-        self.board_t = cfg["windup"]
-        self.skills["board"] = cfg["cd"]
-        self.invuln = max(self.invuln, cfg["invuln"])
-        self.toast = t("toast_board",
-                       name=TEXTS["unit_names"].get(best.kind, best.kind))
-        self.toast_timer = 1.4
-        return True
-
-    def update_board(self, dt):
-        if self.board_t <= 0:
-            return
-        self.board_t -= dt
-        if self.board_t > 0:
-            return
-        e = self.board_target
-        self.board_target = None
-        if e is None or e.dead:
-            return
-        cfg = SKILL_CFG["board"]
-        dmg = cfg["damage"] + e.max_hp * cfg["hp_ratio"]
-        self.damage_enemy(e, dmg, shield_break=True, armor_break=cfg["armor_break"], dtype="HE")
-        self.spawn_particles(e.pos, cfg["color"], 24, speed=280, life=0.5)
-        self.shake = max(self.shake, 8)
-        if e.dead:
-            self.player.hp = min(self.player.max_hp, self.player.hp + cfg["heal"])
-
-    # ---- 集火指令：舰载机 / 浮游单元优先打被标记的目标 ----
-    def set_summon_target(self):
-        p = self.player
-        best, bd = None, SKILL_CFG["summon"]["focus_range"] ** 2
-        for e in self.enemies:
-            if e.dead:
-                continue
-            d2 = e.pos.distance_squared_to(p.pos)
-            if d2 < bd:
-                bd, best = d2, e
-        if best is None:
-            self.summon_target = None
-            self.toast = t("toast_summon_clear"); self.toast_timer = 1.0
-            return
-        if self.summon_target is best:
-            self.summon_target = None
-            self.toast = t("toast_summon_clear"); self.toast_timer = 1.0
-            return
-        self.summon_target = best
-        self.toast = t("toast_summon",
-                       name=TEXTS["unit_names"].get(best.kind, best.kind))
-        self.toast_timer = 1.6
-
-    def update_summon(self, dt):
-        p = self.player
-        cfg = SKILL_CFG["summon"]
-        tgt = getattr(self, "summon_target", None)
-        if tgt is not None and tgt.dead:
-            self.summon_target = None
-            tgt = None
-        self.orb_fire_cd = max(0.0, self.orb_fire_cd - dt)
-        if tgt is None or p.orb_count <= 0 or self.orb_fire_cd > 0:
-            return
-        if not self.orb_positions:
-            return
-        if p.pos.distance_to(tgt.pos) > cfg["orb_range"]:
-            return
-        self.orb_fire_cd = cfg["orb_cd"]
-        for i, op in enumerate(self.orb_positions):
-            if i % cfg["orb_every"]:
-                continue
-            d = tgt.pos - op
-            if d.length_squared() < 1:
-                continue
-            d = d.normalize()
-            self.projectiles.append(Projectile(
-                op.copy(), d * cfg["orb_speed"], p.orb_damage, 1,
-                color=(170, 220, 255), radius=3, life=1.0,
-                shape="line", bullet_size=(12, 3), owner="player",
-                dtype="energy"))
 
     # ---- 反辐射：持续开火 / 雷达锁定会暴露辐射源 ----
     def update_emission(self, dt):
@@ -11587,82 +14350,1561 @@ class Game:
             draw_text(surf, "%ds" % left, FONT_MONO_S, TUI["inactive"],
                       sx, sy + r + 6, center=True)
 
-    def draw_ability_fx(self, surf, cam, zoom, p):
-        """登舰连线 / 集火标记。"""
-        if self.board_target is not None and not self.board_target.dead:
-            ax, ay = self.world_to_screen(p.pos, cam, zoom)
-            bx, by = self.world_to_screen(self.board_target.pos, cam, zoom)
-            col = SKILL_CFG["board"]["color"]
-            pygame.draw.line(surf, shade(col, 0.9), (ax, ay), (bx, by), 2)
-            pygame.draw.circle(surf, col, (int(bx), int(by)),
-                               max(6, int(self.board_target.radius * zoom)), 2)
-        tgt = getattr(self, "summon_target", None)
-        if tgt is not None and not tgt.dead:
-            tx, ty = self.world_to_screen(tgt.pos, cam, zoom)
-            r = max(10, int((tgt.radius + 10) * zoom))
-            for (dx, dy) in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-                pygame.draw.line(surf, VISUAL["ui_green"],
-                                 (tx + dx * r, ty + dy * r),
-                                 (tx + dx * (r - 7), ty + dy * r), 1)
-                pygame.draw.line(surf, VISUAL["ui_green"],
-                                 (tx + dx * r, ty + dy * r),
-                                 (tx + dx * r, ty + dy * (r - 7)), 1)
+    # ---- 单局科研：数据 / 队列 / 科技树效果 ----
+    def sync_research_effects(self, force=False):
+        """按已完成科技同步玩家增益与模块化船坞 OP，不修改 base_attrs。"""
+        done = frozenset(getattr(self, "research_done", ()) or ())
+        if not force and done == getattr(self, "_research_sync_key", None):
+            return
+        p = getattr(self, "player", None)
+        if p is not None:
+            add, mul = {}, {}
+            for nid in done:
+                for key, val in RESEARCH_PLAYER_ADDS.get(nid, {}).items():
+                    add[key] = add.get(key, 0.0) + val
+                for key, val in RESEARCH_PLAYER_MULS.get(nid, {}).items():
+                    mul[key] = mul.get(key, 1.0) * val
+            p.research_add = add
+            p.research_mul = mul
+            desired = 2 if "modular_shipyard" in done else 0
+            applied = getattr(p, "research_op_applied", None)
+            if applied is None:
+                # 旧存档没有该字段；旧版在完成时已把 +2 保存进 max_op，这里只记录状态。
+                p.research_op_applied = desired
+            else:
+                try:
+                    applied = int(applied)
+                except (TypeError, ValueError):
+                    applied = 0
+                p.max_op += desired - applied
+                p.research_op_applied = desired
+            p.recompute_stats()
+        self._research_sync_key = done
 
-    def update_skills(self, dt):
-        for k in list(self.skills):
-            self.skills[k] = max(0.0, self.skills[k] - dt)
-        self.invuln = max(0.0, self.invuln - dt)
+    def research_upgrade_cap(self, item_id):
+        """理论上限；只有 UPGRADE_BASE_CAPS 列出的 16 项可重复强化受限。"""
+        if item_id not in UPGRADE_BASE_CAPS:
+            return None
+        cap = int(UPGRADE_BASE_CAPS[item_id])
+        for nid in getattr(self, "research_done", ()) or ():
+            node = RESEARCH_NODES.get(nid)
+            if node is None:
+                continue
+            caps = node.get("caps") or {}
+            if item_id in caps:
+                cap = max(cap, int(caps[item_id]))
+        return cap
 
-    # ---- 局外成长：研究点 ----
-    def research_path(self):
-        return os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            RESEARCH_CFG["file"])
+    def research_next_cap_node(self, item_id):
+        """下一项能提高该强化上限的理论科技，优先已解锁前置的。"""
+        cap = self.research_upgrade_cap(item_id)
+        if cap is None:
+            return None
+        cands = []
+        for nid in RESEARCH_TAB_IDS.get("theory", []):
+            node = RESEARCH_NODES.get(nid)
+            if node is None or nid in self.research_done:
+                continue
+            ncap = (node.get("caps") or {}).get(item_id)
+            if ncap is None or int(ncap) <= cap:
+                continue
+            ready = all(p in self.research_done for p in node.get("prereqs", []))
+            cands.append((0 if ready else 1, float(node.get("cost", 0)), nid))
+        if not cands:
+            return None
+        cands.sort()
+        return RESEARCH_NODES[cands[0][2]]
 
-    def load_research(self):
-        self.rp = getattr(self, "rp", 0)
-        self.unlocks = getattr(self, "unlocks", set())
-        try:
-            with open(self.research_path(), "r", encoding="utf-8") as f:
-                data = json.load(f)
-            self.rp = int(data.get("rp", 0))
-            self.unlocks = set(data.get("unlocks", []))
-        except Exception:
-            self.rp, self.unlocks = 0, set()
+    def item_blueprint_locked(self, item):
+        """蓝图类商品：对应科研完成前不能购买/生产。"""
+        bp = item.get("blueprint")
+        return bool(bp) and bp not in self.research_done
 
-    def save_research(self):
-        try:
-            with open(self.research_path(), "w", encoding="utf-8") as f:
-                json.dump({"rp": self.rp, "unlocks": sorted(self.unlocks)}, f)
-        except Exception as ex:
-            print("[research]", ex)
+    def research_bonus(self, key):
+        """已解锁节点提供的加成（同类可叠加，返回小数）。"""
+        return sum(val for nid, val in RESEARCH_BONUSES.get(key, {}).items()
+                   if nid in self.research_done)
 
-    def award_research(self):
-        pts = int(self.kills / RESEARCH_CFG["kill_div"]
-                  + self.time / 60.0 * RESEARCH_CFG["minute_rate"])
-        pts += RESEARCH_CFG["boss_bonus"] * getattr(self, "bosses_killed", 0)
-        self.rp += pts
-        self.save_research()
-        return pts
+    def research_node_state(self, nid):
+        """返回 done / active / queued / paused / available / locked。"""
+        if nid in self.research_done:
+            return "done"
+        q_ids = [e.get("id") for e in getattr(self, "research_queue", [])]
+        running = bool(getattr(self, "research_running", True))
+        if q_ids and running and q_ids[0] == nid:
+            return "active"
+        if nid in q_ids:
+            return "queued"
+        if nid in getattr(self, "research_paused", {}):
+            return "paused"
+        node = RESEARCH_NODES.get(nid)
+        if node is not None and all(p in self.research_done
+                                    for p in node.get("prereqs", [])):
+            return "available"
+        return "locked"
 
-    def buy_research(self, item_id):
-        item = next((i for i in RESEARCH_CFG["items"] if i["id"] == item_id), None)
-        if item is None or item_id in self.unlocks or self.rp < item["cost"]:
+    def research_lab_supply(self, lv):
+        lv = min(3, max(0, int(lv or 0)))
+        return float(RESEARCH_CFG["lab_supply"][lv])
+
+    def research_lab_data(self, lv):
+        lv = min(3, max(0, int(lv or 0)))
+        return float(RESEARCH_CFG["lab_data"][lv]) * (
+            1.0 + self.research_bonus("research_output"))
+
+    def research_output_summary(self):
+        """所有可用实验室每 30 秒的理论数据产出（MB）与实验室数量。"""
+        total, labs = 0.0, 0
+        for c in getattr(self, "colonies", ()) or ():
+            if c.hp <= 0 or getattr(c, "lost", False) or getattr(c, "offline", False):
+                continue
+            lv = min(3, max(0, int(c.facilities.get("laboratory", 0) or 0)))
+            if lv > 0:
+                labs += 1
+                total += self.research_lab_data(lv)
+        return total, labs
+
+    def colony_laboratory_tick(self, c):
+        """实验室每周期消耗补给并按比例产出科研数据；补给不足时减产。"""
+        lv = min(3, max(0, int(c.facilities.get("laboratory", 0) or 0)))
+        if lv <= 0 or c.hp <= 0 or getattr(c, "lost", False) \
+                or getattr(c, "offline", False):
+            return
+        need = self.research_lab_supply(lv)
+        if need <= 0:
+            return
+        have = max(0.0, float(c.stock.get("supplies", 0.0)))
+        if have < need:
+            self.colony_import(c, "supplies", need - have)
+            have = max(0.0, float(c.stock.get("supplies", 0.0)))
+        ratio = clamp(have / need)
+        used = need * ratio
+        c.stock["supplies"] = max(0.0, have - used)
+        gain = self.research_lab_data(lv) * ratio
+        self.research_data = float(getattr(self, "research_data", 0.0)) + gain
+        c.production["laboratory"] = {
+            "ratio": ratio,
+            "missing": [] if ratio >= 0.999 else ["supplies"],
+            "data": gain,
+            "supply_need": need,
+            "supply_used": used,
+        }
+
+    def research_enqueue(self, nid):
+        node = RESEARCH_NODES.get(nid)
+        if node is None:
             return False
-        self.rp -= item["cost"]
-        self.unlocks.add(item_id)
-        self.save_research()
+        state = self.research_node_state(nid)
+        if state == "done":
+            self.toast = "// 该科技已完成"; self.toast_timer = 1.4
+            return False
+        if state in ("active", "queued"):
+            self.toast = "// 该科技已在研究队列中"; self.toast_timer = 1.4
+            return False
+        if state == "locked":
+            self.toast = "// 前置科技未完成"; self.toast_timer = 1.5
+            self.play_ui("UI/ui_static01.ogg", 0.6, 0.1)
+            return False
+        paused_rem = None
+        if state == "paused":
+            paused_rem = float(self.research_paused.pop(nid, node["time"]))
+        else:
+            cost = float(node["cost"])
+            if self.research_data + 1e-6 < cost:
+                self.toast = "// 科研数据不足（需要 %.0f MB，当前 %.1f MB）" % (
+                    cost, self.research_data)
+                self.toast_timer = 1.8
+                self.play_ui("UI/ui_static01.ogg", 0.6, 0.1)
+                return False
+            self.research_data = max(0.0, self.research_data - cost)
+        remaining = max(0.05, paused_rem) if paused_rem is not None \
+            else float(node["time"])
+        self.research_queue.append({"id": nid, "remaining": remaining})
+        # 玩家手动入队/续研即视为希望队列运行。
+        self.research_running = True
+        self.research_sel = nid
+        if paused_rem is not None:
+            self.toast = "// 继续研究：%s（保留 %.0f 秒进度）" % (
+                node["name"], remaining)
+        else:
+            self.toast = "// 已加入研究队列：%s" % node["name"]
+        self.toast_timer = 1.6
+        self.play_ui("UI/ui_button_pressed.ogg", 0.8, 0.1)
+        self.save_game(silent=True)
         return True
 
-    def apply_unlocks(self):
+    def research_remove(self, nid):
+        """移除研究中项目：保留进度且不退数据；移除等待项：返还完整数据。"""
+        idx = next((i for i, e in enumerate(getattr(self, "research_queue", []))
+                    if e.get("id") == nid), None)
+        if idx is None:
+            return False
+        node = RESEARCH_NODES.get(nid)
+        entry = self.research_queue.pop(idx)
+        was_running = bool(getattr(self, "research_running", True))
+        if idx == 0 and was_running:
+            remaining = float(entry.get("remaining", node["time"] if node else 0.0))
+            self.research_paused[nid] = max(0.0, remaining)
+            self.toast = "// 已暂停研究：%s（进度保留，数据不返还）" % (
+                node["name"] if node else nid)
+            self.toast_timer = 2.0
+            if self.research_queue and not getattr(self, "research_auto", True):
+                self.research_running = False
+        else:
+            refund = float(node["cost"]) if node else 0.0
+            self.research_data += refund
+            self.toast = "// 已移出队列并返还 %.0f MB：%s" % (
+                refund, node["name"] if node else nid)
+            self.toast_timer = 1.8
+        if not self.research_queue:
+            self.research_running = True
+        self.play_ui("UI/ui_button_pressed.ogg", 0.7, 0.1)
+        self.save_game(silent=True)
+        return True
+
+    def research_cancel_waiting(self, nid):
+        """兼容旧调用：现在等待项与研究中的项目都走移除逻辑。"""
+        return self.research_remove(nid)
+
+    def research_complete(self, nid):
+        node = RESEARCH_NODES.get(nid)
+        if node is None or nid in self.research_done:
+            return
+        self.research_paused.pop(nid, None)
+        self.research_done.add(nid)
+        # 模块化船坞的 +2 OP 由 sync_research_effects 统一结算，避免读档重复。
+        self.sync_research_effects(force=True)
+        self.toast = "// 研究完成：%s — %s" % (node["name"], node["effect"])
+        self.toast_timer = 2.8
+        self.play_ui("UI/ui_button_pressed.ogg", 0.9, 0.1)
+        self.save_game(silent=True)
+
+    def update_research(self, dt):
+        """推进全局研究队列；自动研究开启时接续下一项，否则在完成处暂停。"""
+        if dt <= 0 or not getattr(self, "research_running", True):
+            return
+        q = self.research_queue
+        remain_dt = float(dt)
+        while q and remain_dt > 0:
+            entry = q[0]
+            node = RESEARCH_NODES.get(entry.get("id"))
+            if node is None:
+                q.pop(0)
+                continue
+            rem = float(entry.get("remaining", node["time"]))
+            if remain_dt < rem:
+                entry["remaining"] = rem - remain_dt
+                remain_dt = 0.0
+                break
+            remain_dt -= rem
+            q.pop(0)
+            self.research_complete(entry.get("id"))
+            if q and not getattr(self, "research_auto", True):
+                self.research_running = False
+            if not self.research_running:
+                break
+
+    # ---- 科研界面：打开 / 关闭 / 输入 / 绘制 ----
+    def _research_geometry(self):
+        """新三页签布局：队列/详情/列表在左，科技树在右。"""
+        tree = pygame.Rect(512, 78, 744, 614)
+        detail = pygame.Rect(24, 178, 476, 246)
+        queue = pygame.Rect(24, 78, 476, 92)
+        browser = pygame.Rect(24, 432, 476, 260)
+        return tree, detail, queue, browser
+
+    def _research_tab_node_ids(self, tab=None):
+        tab = tab or getattr(self, "research_tab", "applied")
+        return list(RESEARCH_TAB_IDS.get(tab, []))
+
+    def _research_search_ids(self):
+        q = str(getattr(self, "research_search", "") or "").strip().lower()
+        ids = self._research_tab_node_ids()
+        if not q:
+            return ids
+        out = []
+        for nid in ids:
+            node = RESEARCH_NODES.get(nid)
+            if node is None:
+                continue
+            hay = " ".join([
+                nid.lower(), str(node.get("name", "")).lower(),
+                str(node.get("tag", "")).lower(), str(node.get("effect", "")).lower(),
+                str(node.get("desc", "")).lower(),
+            ])
+            if q in hay:
+                out.append(nid)
+        return out
+
+    def _research_node_rect_map(self, tree=None):
+        if tree is None:
+            tree, _detail, _queue, _browser = self._research_geometry()
+        left = tree.left + 40
+        width = tree.width - 80
+        top = tree.top + 44
+        height = tree.height - 60
+        rects = {}
+        for nid in self._research_tab_node_ids():
+            node = RESEARCH_NODES[nid]
+            cx = left + int(round(float(node["x"]) * width))
+            cy = top + int(round(float(node["y"]) * height))
+            rects[nid] = pygame.Rect(cx - 59, cy - 28, 118, 56)
+        return rects
+
+    def _research_refresh_rects(self):
+        tree, detail, queue, browser = self._research_geometry()
+        if getattr(self, "research_tab", None) not in RESEARCH_TAB_IDS:
+            self.research_tab = RESEARCH_TAB_ORDER[0][0]
+        if getattr(self, "research_sel", None) not in RESEARCH_NODES:
+            self.research_sel = RESEARCH_IDS[0]
+        self.research_search = str(getattr(self, "research_search", "") or "")
+        ids = self._research_search_ids()
+        self._research_list_ids = ids
+
+        rects = self._research_node_rect_map(tree)
+        self.research_node_rects = list(rects.items())
+
+        # 页签
+        tabs = []
+        tx = browser.x + 14
+        ty = browser.y + 10
+        tw, th, tgap = 142, 28, 6
+        for i, (key, label) in enumerate(RESEARCH_TAB_ORDER):
+            tabs.append((key, pygame.Rect(tx + i * (tw + tgap), ty, tw, th)))
+        self.research_tab_rects = tabs
+        self.research_search_rect = pygame.Rect(browser.x + 14, browser.y + 46,
+                                                browser.width - 28, 24)
+
+        # 列表（4 列 x 3 行可见），超出的用滚轮/滚动条
+        area = pygame.Rect(browser.x + 14, browser.y + 76, browser.width - 28, 178)
+        self._research_list_area = area
+        cols, card_w, card_h = 4, 107, 52
+        xstep, ystep = 113, 56
+        rows = (len(ids) + cols - 1) // cols
+        max_scroll = max(0, rows - 3)
+        scroll = max(0, min(int(getattr(self, "research_scroll", 0) or 0), max_scroll))
+        self.research_scroll = scroll
+        self._research_list_max_scroll = max_scroll
+        self.research_list_rects = []
+        for i, nid in enumerate(ids):
+            row, col = divmod(i, cols)
+            vr = row - scroll
+            if 0 <= vr < 3:
+                r = pygame.Rect(area.x + col * xstep, area.y + vr * ystep,
+                                card_w, card_h)
+                self.research_list_rects.append((nid, r))
+
+        # 详情按钮 / 关闭按钮
+        self.research_btn_rect = pygame.Rect(detail.x + 16, detail.bottom - 48,
+                                             detail.width - 32, 34)
+        self.research_close_rect = pygame.Rect(WIDTH - 48, 14, 28, 28)
+
+        # 队列顶部：自动研究开关，以及暂停时的“继续队列”
+        q = self.research_queue
+        auto_w, auto_h = 104, 20
+        self.research_auto_rect = pygame.Rect(queue.right - 12 - auto_w,
+                                              queue.y + 4, auto_w, auto_h)
+        cont_visible = bool(q) and not bool(getattr(self, "research_running", True))
+        if cont_visible:
+            self.research_continue_rect = pygame.Rect(self.research_auto_rect.x - 6 - 72,
+                                                      queue.y + 4, 72, auto_h)
+        else:
+            self.research_continue_rect = pygame.Rect(0, 0, 0, 0)
+        self.research_continue_visible = cont_visible
+
+        # 队列图标：7 个可见，超出用左右箭头翻页
+        visible, icon, gap = 7, 48, 6
+        qn = len(q)
+        max_scroll_q = max(0, qn - visible)
+        qscroll = max(0, min(int(getattr(self, "research_queue_scroll", 0) or 0),
+                             max_scroll_q))
+        self.research_queue_scroll = qscroll
+        self._research_queue_max_scroll = max_scroll_q
+        qrow_y = queue.y + 28
+        base_x = queue.x + 52
+        self.research_queue_rects = [None] * qn
+        self.research_queue_remove_rects = [None] * qn
+        for slot in range(min(visible, max(0, qn - qscroll))):
+            idx = qscroll + slot
+            r = pygame.Rect(base_x + slot * (icon + gap), qrow_y, icon, icon)
+            self.research_queue_rects[idx] = r
+            self.research_queue_remove_rects[idx] = pygame.Rect(r.right - 16,
+                                                                r.top - 4, 15, 15)
+        if max_scroll_q > 0:
+            ay = qrow_y + 12
+            self.research_queue_left_rect = pygame.Rect(queue.x + 28, ay, 18, 24)
+            self.research_queue_right_rect = pygame.Rect(
+                base_x + visible * (icon + gap) - gap + 6, ay, 18, 24)
+        else:
+            self.research_queue_left_rect = pygame.Rect(0, 0, 0, 0)
+            self.research_queue_right_rect = pygame.Rect(0, 0, 0, 0)
+
+    def open_research(self):
+        self.state = "research"
+        if getattr(self, "research_sel", None) not in RESEARCH_NODES:
+            avail = [nid for nid in RESEARCH_IDS
+                     if self.research_node_state(nid) == "available"]
+            self.research_sel = avail[0] if avail else RESEARCH_IDS[0]
+        node = RESEARCH_NODES[self.research_sel]
+        tab = node.get("tab", self.research_tab)
+        self.research_tab = tab if tab in RESEARCH_TAB_IDS else RESEARCH_TAB_ORDER[0][0]
+        self.research_search = ""
+        self._set_research_search_focus(False)
+        self._research_text_echo = None
+        self._research_drag = None
+        self._research_last_click = (None, 0.0)
+        self.research_scroll = 0
+        self.research_queue_scroll = 0
+        self._research_ensure_list_visible(self.research_sel)
+        self._research_refresh_rects()
+        self.play_ui("UI/ui_button_pressed.ogg", 0.8, 0.05)
+
+    def close_research(self):
+        if self.state != "research":
+            return
+        self._set_research_search_focus(False)
+        self.research_search_focus = False
+        self._research_text_echo = None
+        self._research_drag = None
+        self.state = "playing"
+        self.save_game(silent=True)
+
+    def _start_research_text_input(self):
+        try:
+            pygame.key.start_text_input()
+        except Exception:
+            pass
+        rect = getattr(self, "research_search_rect", None)
+        if rect is not None and hasattr(pygame.key, "set_text_input_rect"):
+            try:
+                pygame.key.set_text_input_rect(rect)
+            except Exception:
+                pass
+
+    def _stop_research_text_input(self):
+        try:
+            pygame.key.stop_text_input()
+        except Exception:
+            pass
+
+    def _set_research_search_focus(self, focus):
+        focus = bool(focus)
+        if bool(getattr(self, "research_search_focus", False)) == focus:
+            return
+        self.research_search_focus = focus
+        self._research_text_echo = None
+        if focus:
+            self._start_research_text_input()
+        else:
+            self._stop_research_text_input()
+
+    def _research_search_changed(self):
+        self.research_search = str(getattr(self, "research_search", "") or "")[:24]
+        ids = self._research_search_ids()
+        if ids and self.research_sel not in ids:
+            self.research_sel = ids[0]
+        self._research_ensure_list_visible(self.research_sel)
+        self._research_refresh_rects()
+
+    def _research_ensure_list_visible(self, nid):
+        ids = self._research_search_ids()
+        if nid not in ids:
+            return
+        row = ids.index(nid) // 4
+        scroll = int(getattr(self, "research_scroll", 0) or 0)
+        if row < scroll:
+            scroll = row
+        elif row >= scroll + 3:
+            scroll = row - 2
+        self.research_scroll = max(0, scroll)
+
+    def _research_ensure_queue_visible(self, nid):
+        q = getattr(self, "research_queue", [])
+        order = [e.get("id") for e in q]
+        if nid not in order:
+            return
+        idx = order.index(nid)
+        scroll = int(getattr(self, "research_queue_scroll", 0) or 0)
+        if idx < scroll:
+            scroll = idx
+        elif idx >= scroll + 7:
+            scroll = idx - 6
+        self.research_queue_scroll = max(0, scroll)
+
+    def _research_select_tab(self, tab):
+        if tab not in RESEARCH_TAB_IDS:
+            return
+        self.research_tab = tab
+        self.research_search = ""
+        self._set_research_search_focus(False)
+        self.research_scroll = 0
+        self._research_last_click = (None, 0.0)
+        ids = self._research_tab_node_ids(tab)
+        if ids:
+            prefer = next((nid for nid in ids
+                           if self.research_node_state(nid) == "available"), None)
+            self.research_sel = prefer or ids[0]
+        self._research_ensure_list_visible(self.research_sel)
+        self._research_refresh_rects()
+
+    def _research_cycle_tab(self, reverse=False):
+        keys = [k for k, _label in RESEARCH_TAB_ORDER]
+        try:
+            idx = keys.index(self.research_tab)
+        except ValueError:
+            idx = 0
+        idx = (idx + (-1 if reverse else 1)) % len(keys)
+        self._research_select_tab(keys[idx])
+        self.play_ui("UI/ui_button_pressed.ogg", 0.5, 0.05)
+
+    def _research_select_node(self, nid):
+        if nid not in RESEARCH_NODES:
+            return
+        node = RESEARCH_NODES[nid]
+        tab = node.get("tab")
+        if tab in RESEARCH_TAB_IDS and tab != self.research_tab:
+            self.research_tab = tab
+            self.research_search = ""
+            self._set_research_search_focus(False)
+            self.research_scroll = 0
+        self.research_sel = nid
+        self._research_ensure_list_visible(nid)
+        self._research_refresh_rects()
+
+    def _research_step_selection(self, key):
+        self._research_refresh_rects()
+        rects = {nid: r for nid, r in self.research_node_rects}
+        ids = self._research_tab_node_ids()
+        if not ids:
+            return False
+        cur = self.research_sel if self.research_sel in rects else ids[0]
+        cur_rect = rects.get(cur)
+        if cur_rect is None:
+            return False
+        if key in (pygame.K_LEFT, pygame.K_a):
+            dx, dy = -1, 0
+        elif key in (pygame.K_RIGHT, pygame.K_d):
+            dx, dy = 1, 0
+        elif key in (pygame.K_UP, pygame.K_w):
+            dx, dy = 0, -1
+        else:
+            dx, dy = 0, 1
+        best, best_score = None, None
+        for nid, r in rects.items():
+            if nid == cur:
+                continue
+            ddx = r.centerx - cur_rect.centerx
+            ddy = r.centery - cur_rect.centery
+            if ddx * dx + ddy * dy <= 8:
+                continue
+            if dx != 0:
+                score = abs(ddx) + abs(ddy) * 2.4
+            else:
+                score = abs(ddy) + abs(ddx) * 2.4
+            if best_score is None or score < best_score:
+                best, best_score = nid, score
+        if best is None:
+            return False
+        self.research_sel = best
+        self._research_ensure_list_visible(best)
+        self._research_refresh_rects()
+        self.play_ui("UI/ui_button_pressed.ogg", 0.5, 0.04)
+        return True
+
+    def _research_button_spec(self, nid):
+        node = RESEARCH_NODES.get(nid)
+        if node is None:
+            return {"action": "none", "enabled": False, "label": "",
+                    "color": TUI["line"]}
+        st = self.research_node_state(nid)
+        cost = float(node.get("cost", 0.0))
+        enough = self.research_data + 1e-6 >= cost
+        if st == "available":
+            if enough:
+                return {"action": "enqueue", "enabled": True,
+                        "label": f"开始研究  ·  消耗 {cost:.0f} MB",
+                        "color": VISUAL["accent"]}
+            lack = max(0.0, cost - self.research_data)
+            return {"action": "none", "enabled": False,
+                    "label": f"数据不足  ·  还差 {lack:.1f} MB",
+                    "color": TUI["line"]}
+        if st == "paused":
+            rem = float(self.research_paused.get(nid, node["time"]))
+            return {"action": "enqueue", "enabled": True,
+                    "label": f"继续研究  ·  保留 {rem:.0f}s 进度",
+                    "color": VISUAL["orange"]}
+        if st == "queued":
+            return {"action": "remove", "enabled": True,
+                    "label": f"移出队列  ·  返还 {cost:.0f} MB",
+                    "color": VISUAL["purple"]}
+        if st == "active":
+            return {"action": "remove", "enabled": True,
+                    "label": "暂停研究  ·  保留进度（不退数据）",
+                    "color": VISUAL["cyan"]}
+        if st == "done":
+            return {"action": "none", "enabled": False,
+                    "label": "研究已完成  ·  效果已生效",
+                    "color": VISUAL["green"]}
+        return {"action": "none", "enabled": False,
+                "label": "需先完成前置科技", "color": TUI["line"]}
+
+    def _research_primary_action(self, nid, allow_remove=False):
+        spec = self._research_button_spec(nid)
+        if not spec.get("enabled"):
+            return False
+        action = spec.get("action")
+        if action == "enqueue":
+            ok = self.research_enqueue(nid)
+        elif action == "remove":
+            if not allow_remove:
+                return False
+            ok = self.research_remove(nid)
+        else:
+            return False
+        if not ok:
+            return False
+        self.research_sel = nid
+        self._research_ensure_queue_visible(nid)
+        self._research_ensure_list_visible(nid)
+        self._research_refresh_rects()
+        return True
+
+    def _research_toggle_auto(self):
+        self.research_auto = not bool(getattr(self, "research_auto", True))
+        if self.research_auto and self.research_queue \
+                and not bool(getattr(self, "research_running", True)):
+            self.research_running = True
+        self.save_game(silent=True)
+        self.play_ui("UI/ui_button_pressed.ogg", 0.7, 0.05)
+        self._research_refresh_rects()
+
+    def _research_continue_queue(self):
+        if self.research_queue and not bool(getattr(self, "research_running", True)):
+            self.research_running = True
+            self.save_game(silent=True)
+            self.play_ui("UI/ui_button_pressed.ogg", 0.7, 0.05)
+            self._research_refresh_rects()
+            return True
+        return False
+
+    def _research_queue_drop_index(self, pos):
+        """返回“插入槽位”0..len(queue)；不在队列拖放带内时返回 None。"""
+        q = self.research_queue
+        if not q:
+            return None
+        _tree, _detail, queue, _browser = self._research_geometry()
+        if not (queue.y + 18 <= pos[1] <= queue.y + 86):
+            return None
+        if not (queue.x + 20 <= pos[0] <= queue.right - 10):
+            return None
+        visible = [(i, r) for i, r in enumerate(self.research_queue_rects)
+                   if r is not None]
+        if not visible:
+            return None
+        base = int(getattr(self, "research_queue_scroll", 0) or 0)
+        count = sum(1 for _i, r in visible if r.centerx < pos[0])
+        return base + count
+
+    def _research_reorder_queue(self, nid, insert_at):
+        q = self.research_queue
+        order = [e.get("id") for e in q]
+        if nid not in order or len(q) < 2 or insert_at is None:
+            return False
+        src = order.index(nid)
+        running = bool(getattr(self, "research_running", True))
+        if running and src == 0:
+            return False
+        insert_at = max(0, min(len(q), int(insert_at)))
+        if running:
+            insert_at = max(1, insert_at)
+        new_idx = insert_at - 1 if src < insert_at else insert_at
+        new_idx = max(0, min(len(q) - 1, new_idx))
+        if new_idx == src:
+            return False
+        entry = q.pop(src)
+        q.insert(new_idx, entry)
+        self._research_ensure_queue_visible(nid)
+        self.save_game(silent=True)
+        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.08)
+        self._research_refresh_rects()
+        return True
+
+    def _handle_research_event(self, event):
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_TAB:
+                rev = bool(getattr(event, "mod", 0) & pygame.KMOD_SHIFT)
+                self._research_cycle_tab(rev)
+                return True
+            if getattr(self, "research_search_focus", False):
+                if event.key == pygame.K_ESCAPE:
+                    self._set_research_search_focus(False)
+                    return True
+                if event.key == pygame.K_BACKSPACE:
+                    self.research_search = str(self.research_search)[:-1]
+                    self._research_text_echo = None
+                    self._research_search_changed()
+                    return True
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    self._set_research_search_focus(False)
+                    return True
+                ch = getattr(event, "unicode", "") or ""
+                if ch and ch.isprintable() and ch not in "\r\n\t":
+                    self.research_search = (str(self.research_search) + ch)[:24]
+                    self._research_text_echo = ch
+                    self._research_search_changed()
+                return True
+            if self.research_search:
+                self.research_search = ""
+                self._research_search_changed()
+            if event.key in (pygame.K_ESCAPE, pygame.K_k):
+                self.close_research()
+                return True
+            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d,
+                             pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
+                self._research_step_selection(event.key)
+                return True
+            if event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
+                self._research_primary_action(self.research_sel, allow_remove=False)
+                return True
+            if event.key == pygame.K_SLASH:
+                self._set_research_search_focus(True)
+                return True
+            return False
+
+        if event.type == pygame.TEXTINPUT:
+            if not getattr(self, "research_search_focus", False):
+                return False
+            text = getattr(event, "text", "") or getattr(event, "unicode", "")
+            if not text:
+                return True
+            if text == getattr(self, "_research_text_echo", None):
+                self._research_text_echo = None
+                return True
+            cleaned = "".join(ch for ch in text
+                              if ch.isprintable() and ch not in "\r\n\t")
+            if cleaned:
+                self.research_search = (str(self.research_search) + cleaned)[:24]
+                self._research_search_changed()
+            return True
+
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            if event.button == 3:
+                self.close_research()
+                return True
+            if event.button != 1:
+                return False
+            pos = event.pos
+            if self.research_close_rect.collidepoint(pos):
+                self.close_research()
+                return True
+            search_rect = self.research_search_rect
+            if getattr(self, "research_search_focus", False) and \
+                    not search_rect.collidepoint(pos):
+                self._set_research_search_focus(False)
+            if search_rect.collidepoint(pos):
+                if self.research_search and pos[0] >= search_rect.right - 24:
+                    self.research_search = ""
+                    self._research_search_changed()
+                self._set_research_search_focus(True)
+                return True
+            if self.research_auto_rect.collidepoint(pos):
+                self._research_toggle_auto()
+                return True
+            if self.research_continue_rect.w > 0 and \
+                    self.research_continue_rect.collidepoint(pos):
+                self._research_continue_queue()
+                return True
+            if self.research_queue_left_rect.w > 0 and \
+                    self.research_queue_left_rect.collidepoint(pos):
+                self.research_queue_scroll = max(0, int(self.research_queue_scroll) - 1)
+                self._research_refresh_rects()
+                self.play_ui("UI/ui_button_pressed.ogg", 0.5, 0.05)
+                return True
+            if self.research_queue_right_rect.w > 0 and \
+                    self.research_queue_right_rect.collidepoint(pos):
+                self.research_queue_scroll = min(
+                    int(getattr(self, "_research_queue_max_scroll", 0)),
+                    int(self.research_queue_scroll) + 1)
+                self._research_refresh_rects()
+                self.play_ui("UI/ui_button_pressed.ogg", 0.5, 0.05)
+                return True
+            for idx, rect in enumerate(self.research_queue_rects):
+                if rect is None or not rect.collidepoint(pos):
+                    continue
+                if idx >= len(self.research_queue):
+                    return True
+                nid = self.research_queue[idx].get("id")
+                if nid not in RESEARCH_NODES:
+                    return True
+                rem_rect = self.research_queue_remove_rects[idx]
+                if rem_rect is not None and rem_rect.collidepoint(pos):
+                    self._research_remove_with_ui(nid)
+                    return True
+                self._research_select_node(nid)
+                running = bool(getattr(self, "research_running", True))
+                if not (running and idx == 0):
+                    self._research_drag = {"nid": nid, "start": pos, "moved": False}
+                else:
+                    self._research_drag = None
+                self.play_ui("UI/ui_button_pressed.ogg", 0.5, 0.05)
+                return True
+            for key, rect in self.research_tab_rects:
+                if rect.collidepoint(pos):
+                    if key != self.research_tab:
+                        self._research_select_tab(key)
+                        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.05)
+                    return True
+            if self.research_btn_rect.collidepoint(pos):
+                if not self._research_primary_action(self.research_sel, allow_remove=True):
+                    self.play_ui("UI/ui_static01.ogg", 0.5, 0.1)
+                return True
+            for nid, rect in self.research_node_rects:
+                if rect.collidepoint(pos):
+                    self._research_click_node(nid)
+                    return True
+            for nid, rect in self.research_list_rects:
+                if rect.collidepoint(pos):
+                    self._research_click_node(nid)
+                    return True
+            return False
+
+        if event.type == pygame.MOUSEBUTTONUP:
+            if event.button != 1 or self._research_drag is None:
+                return False
+            drag = self._research_drag
+            self._research_drag = None
+            if drag.get("moved"):
+                target = self._research_queue_drop_index(event.pos)
+                if target is not None:
+                    self._research_reorder_queue(drag.get("nid"), target)
+            self._research_refresh_rects()
+            return True
+
+        if event.type == pygame.MOUSEMOTION:
+            if self._research_drag is None:
+                return False
+            sx, sy = self._research_drag.get("start", (0, 0))
+            if abs(event.pos[0] - sx) + abs(event.pos[1] - sy) > 6:
+                self._research_drag["moved"] = True
+            return True
+
+        if event.type == pygame.MOUSEWHEEL:
+            pos = getattr(event, "pos", pygame.mouse.get_pos())
+            _tree, _detail, queue, browser = self._research_geometry()
+            changed = False
+            if queue.collidepoint(pos) and int(getattr(self, "_research_queue_max_scroll", 0)) > 0:
+                old = int(getattr(self, "research_queue_scroll", 0))
+                new = max(0, min(int(self._research_queue_max_scroll), old - int(event.y)))
+                if new != old:
+                    self.research_queue_scroll = new
+                    changed = True
+            elif browser.collidepoint(pos) and int(getattr(self, "_research_list_max_scroll", 0)) > 0:
+                old = int(getattr(self, "research_scroll", 0))
+                new = max(0, min(int(self._research_list_max_scroll), old - int(event.y)))
+                if new != old:
+                    self.research_scroll = new
+                    changed = True
+            if changed:
+                self._research_refresh_rects()
+            return bool(changed)
+
+        return False
+
+    def _research_click_node(self, nid):
+        if nid not in RESEARCH_NODES:
+            return
+        now = pygame.time.get_ticks() / 1000.0
+        last_nid, last_t = getattr(self, "_research_last_click", (None, 0.0))
+        self._research_last_click = (nid, now)
+        if last_nid == nid and 0.0 <= now - last_t <= 0.4:
+            self._research_primary_action(nid, allow_remove=False)
+            return
+        self.research_sel = nid
+        self._research_ensure_list_visible(nid)
+        self._research_refresh_rects()
+        self.play_ui("UI/ui_button_pressed.ogg", 0.5, 0.05)
+
+    def _research_remove_with_ui(self, nid):
+        if self.research_remove(nid):
+            self._research_refresh_rects()
+        else:
+            self.play_ui("UI/ui_static01.ogg", 0.5, 0.1)
+
+    def _research_draw_icon(self, surf, nid, rect):
+        """统一图标入口：优先 resource/graphics/research/<nid>.png，否则 glyph 占位。"""
+        node = RESEARCH_NODES.get(nid)
+        if node is None:
+            return
+        rect = pygame.Rect(rect)
+        tag_col = RESEARCH_CFG["tag_colors"].get(node.get("tag"), VISUAL["accent"])
+        pygame.draw.rect(surf, shade(tag_col, 0.18), rect, border_radius=4)
+        pygame.draw.rect(surf, shade(tag_col, 0.62), rect, 1, border_radius=4)
+        img = None
+        icon_name = node.get("icon") or f"{nid}.png"
+        if icon_name:
+            img = self._file_icon("research", icon_name, max(rect.width, rect.height))
+        if img is not None:
+            ir = img.get_rect(center=rect.center)
+            surf.blit(img, ir)
+            return
+        glyph = str(node.get("glyph") or node.get("name", "?")[0])
+        font = FONT_M if rect.width >= 40 else FONT_SMALL
+        draw_text(surf, glyph, font, shade(tag_col, 0.95),
+                  rect.centerx, rect.centery - 1, center=True)
+
+    def _research_equipment_info(self, item_id):
+        _info = TEXTS.get("shop_items", {}).get(item_id)
+        if isinstance(_info, dict):
+            name = str(_info.get("name", item_id))
+        else:
+            name = str(_info if _info else item_id)
+        if item_id in LPC_SPEC:
+            kind, price = "舰载机", int(LPC_SPEC[item_id].get("price", 0))
+        elif item_id in WEAPON_SPEC:
+            spec = WEAPON_SPEC[item_id]
+            kinds = {"BALLISTIC": "实弹", "ENERGY": "能量", "MISSILE": "导弹",
+                     "HYBRID": "混合", "LPC": "舰载机"}
+            kind = kinds.get(spec.get("type"), str(spec.get("type", "武器")))
+            price = int(spec.get("price", 0))
+        elif item_id in HULLMOD_CFG:
+            kind, price = "船插", int(HULLMOD_CFG[item_id].get("price", 0))
+        else:
+            kind, price = "装备", 0
+        shop_item = next((it for it in SHOP_CFG["items"]
+                          if it.get("id") == item_id), None)
+        if shop_item is not None:
+            price = int(shop_item.get("price", price))
+        return name, kind, price
+
+    def _research_wrapped(self, text, font, width, max_lines):
+        lines = wrap_text_px(text or "", font, width)
+        if len(lines) > max_lines:
+            lines = lines[:max_lines]
+            lines[-1] = ui_fit_text(font, lines[-1] + "…", width)
+        return lines
+
+    def draw_research_panel(self, surf):
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((4, 7, 11, 238))
+        surf.blit(overlay, (0, 0))
+        tree, detail, queue, browser = self._research_geometry()
+        self._research_refresh_rects()
+        mouse = pygame.mouse.get_pos()
+        q = self.research_queue
+        q_index = {e.get("id"): i for i, e in enumerate(q)}
+        running = bool(getattr(self, "research_running", True))
+        auto = bool(getattr(self, "research_auto", True))
+
+        state_colors = {
+            "done": VISUAL["green"], "active": VISUAL["cyan"],
+            "queued": VISUAL["purple"], "paused": VISUAL["orange"],
+            "available": VISUAL["accent"], "locked": TUI["line"],
+        }
+        state_labels = {
+            "done": "已完成", "active": "研究中", "queued": "排队中",
+            "paused": "已暂停", "available": "可研究", "locked": "未解锁",
+        }
+
+        # ---- 顶栏 ----
+        draw_text(surf, "RESEARCH // 科研", FONT_MONO_L, VISUAL["accent"], 24, 14)
+        draw_text(surf, f"科研数据 {self.research_data:.1f} MB", FONT_M,
+                  VISUAL["gold"], 390, 11)
+        total, labs = self.research_output_summary()
+        if labs > 0:
+            info = f"实验室理论产出 +{total:.1f} MB / 30s · {labs} 座"
+            info_col = VISUAL["cyan"]
+        else:
+            info = "尚无实验室 · 在殖民地建造实验室以产出数据（每 30 秒结算）"
+            info_col = VISUAL["orange"]
+        draw_text(surf, ui_fit_text(FONT_S, info, 540), FONT_S, info_col, 640, 17)
+        btn_col = VISUAL["accent"] if self.research_close_rect.collidepoint(mouse) \
+            else shade(VISUAL["accent"], 0.75)
+        pygame.draw.rect(surf, TUI["panel_hi"], self.research_close_rect, border_radius=3)
+        pygame.draw.rect(surf, btn_col, self.research_close_rect, 1, border_radius=3)
+        draw_text(surf, "X", FONT_MONO, VISUAL["accent"],
+                  self.research_close_rect.centerx, self.research_close_rect.centery - 1,
+                  center=True)
+        draw_text(surf,
+                  "单击选择 · 双击或 Enter 加入队列 · 按钮开始/暂停/移出 · "
+                  "拖动等待项排序 · Tab 切换页签 · / 搜索 · 右键或 ESC 关闭",
+                  FONT_SMALL, TUI["subtle"], 24, 49)
+
+        tui_panel(surf, queue, "QUEUE // 研究队列")
+        tui_panel(surf, detail, "DETAIL // 详情")
+        tui_panel(surf, browser, "INDEX // 科技列表")
+        tui_panel(surf, tree, "TECH TREE // 科技树")
+
+        # ---- 队列：自动研究开关与继续按钮 ----
+        auto_col = VISUAL["green"] if auto else VISUAL["orange"]
+        if auto:
+            auto_txt = "自动研究：开"
+        else:
+            auto_txt = "自动研究：关"
+        auto_bg = shade(auto_col, 0.18 if self.research_auto_rect.collidepoint(mouse) else 0.10)
+        pygame.draw.rect(surf, auto_bg, self.research_auto_rect, border_radius=3)
+        pygame.draw.rect(surf, auto_col, self.research_auto_rect, 1, border_radius=3)
+        draw_text(surf, auto_txt, FONT_SMALL, auto_col,
+                  self.research_auto_rect.centerx, self.research_auto_rect.centery,
+                  center=True)
+        if self.research_continue_rect.w > 0:
+            cont = self.research_continue_rect
+            cont_col = VISUAL["orange"]
+            cont_bg = shade(cont_col, 0.18 if cont.collidepoint(mouse) else 0.10)
+            pygame.draw.rect(surf, cont_bg, cont, border_radius=3)
+            pygame.draw.rect(surf, cont_col, cont, 1, border_radius=3)
+            draw_text(surf, "继续队列", FONT_SMALL, cont_col,
+                      cont.centerx, cont.centery, center=True)
+
+        # 队列翻页箭头
+        for arrow_rect, right in ((self.research_queue_left_rect, False),
+                                  (self.research_queue_right_rect, True)):
+            if arrow_rect.w <= 0:
+                continue
+            acol = VISUAL["accent"] if arrow_rect.collidepoint(mouse) \
+                else shade(VISUAL["accent"], 0.65)
+            cx, cy = arrow_rect.center
+            if right:
+                pts = [(cx - 4, cy - 6), (cx + 4, cy), (cx - 4, cy + 6)]
+            else:
+                pts = [(cx + 4, cy - 6), (cx - 4, cy), (cx + 4, cy + 6)]
+            pygame.draw.polygon(surf, acol, pts)
+
+        hovered_q = None
+        for idx, rect in enumerate(self.research_queue_rects):
+            if rect is None or idx >= len(q):
+                continue
+            entry = q[idx]
+            nid = entry.get("id")
+            node = RESEARCH_NODES.get(nid)
+            if node is None:
+                continue
+            if rect.collidepoint(mouse):
+                hovered_q = idx
+            is_active = idx == 0 and running
+            scol = VISUAL["cyan"] if is_active else VISUAL["purple"]
+            if self.research_sel == nid:
+                pygame.draw.rect(surf, shade(VISUAL["accent_lt"], 0.55),
+                                 rect.inflate(6, 6), 1, border_radius=5)
+            self._research_draw_icon(surf, nid, rect)
+            pygame.draw.rect(surf, scol, rect, 2 if is_active else 1, border_radius=4)
+            if is_active:
+                rem = float(entry.get("remaining", node["time"]))
+                ttl = max(0.05, float(node.get("time", 1.0)))
+                frac = max(0.0, min(1.0, 1.0 - rem / ttl))
+                bar = pygame.Rect(rect.x + 3, rect.bottom - 4, rect.width - 6, 2)
+                pygame.draw.rect(surf, (12, 20, 26), bar)
+                fill = bar.copy(); fill.width = int(bar.width * frac)
+                if fill.width > 0:
+                    pygame.draw.rect(surf, VISUAL["cyan"], fill)
+            rr = self.research_queue_remove_rects[idx]
+            if rr is not None:
+                xcol = VISUAL["red"] if rr.collidepoint(mouse) else shade(VISUAL["red"], 0.75)
+                pygame.draw.circle(surf, (26, 12, 12), rr.center, 6)
+                pygame.draw.circle(surf, xcol, rr.center, 6, 1)
+                pygame.draw.line(surf, xcol, (rr.x + 4, rr.y + 4),
+                                 (rr.right - 4, rr.bottom - 4), 1)
+                pygame.draw.line(surf, xcol, (rr.right - 4, rr.y + 4),
+                                 (rr.x + 4, rr.bottom - 4), 1)
+            if self._research_drag is not None and \
+                    self._research_drag.get("nid") == nid:
+                pygame.draw.rect(surf, VISUAL["accent_lt"], rect.inflate(10, 10),
+                                 1, border_radius=5)
+
+        if hovered_q is not None:
+            nid = q[hovered_q].get("id")
+            node = RESEARCH_NODES.get(nid)
+            if node is not None:
+                qstate = "研究中" if (hovered_q == 0 and running) else "排队中"
+                if not running and self.research_node_state(nid) == "queued":
+                    qstate = "队列已暂停"
+                qinfo = f"{node['name']}  ·  {qstate}"
+                qcol = VISUAL["cyan"] if qstate == "研究中" else VISUAL["purple"]
+            else:
+                qinfo, qcol = "", TUI["subtle"]
+        elif q and running:
+            entry = q[0]
+            node = RESEARCH_NODES.get(entry.get("id"))
+            rem = float(entry.get("remaining", node["time"] if node else 0.0))
+            qinfo = f"研究中：{node['name'] if node else '?'}  ·  剩余 {max(0, int(math.ceil(rem)))}s"
+            qcol = VISUAL["cyan"]
+        elif q:
+            qinfo = "队列已暂停  ·  点击【继续队列】开始下一项"
+            qcol = VISUAL["orange"]
+        else:
+            qinfo = "队列为空  ·  选择科技后点击【开始研究】"
+            qcol = TUI["subtle"]
+        draw_text(surf, ui_fit_text(FONT_SMALL, qinfo, queue.width - 28),
+                  FONT_SMALL, qcol, queue.x + 16, queue.y + 79)
+
+        # ---- 详情 ----
+        nid = self.research_sel if self.research_sel in RESEARCH_NODES else RESEARCH_IDS[0]
+        node = RESEARCH_NODES[nid]
+        st = self.research_node_state(nid)
+        st_col = state_colors[st]
+        cost = float(node.get("cost", 0.0))
+        enough = self.research_data + 1e-6 >= cost
+        px = detail.x + 16
+        pw = detail.width - 32
+        tx = px + 52
+        icon_rect = pygame.Rect(px, detail.y + 8, 42, 42)
+        self._research_draw_icon(surf, nid, icon_rect)
+        draw_text(surf, ui_fit_text(FONT_M, node["name"], detail.width - 78),
+                  FONT_M, VISUAL["white"], tx, detail.y + 8)
+        chip = self._draw_status_chip(surf, tx, detail.y + 32, state_labels[st],
+                                      st_col, FONT_SMALL, 20)
+        tag_col = RESEARCH_CFG["tag_colors"].get(node.get("tag"), VISUAL["accent"])
+        tag_txt = str(node.get("tag", ""))
+        cost_txt = f"{cost:.0f} MB · {int(node.get('time', 0))}s"
+        cost_w = ui_text_w(FONT_MONO_S, cost_txt)
+        cost_col = VISUAL["gold"] if enough else VISUAL["red"]
+        if st not in ("available", "locked"):
+            cost_col = TUI["inactive"]
+        if chip.right + 8 + ui_text_w(FONT_SMALL, tag_txt) <= px + pw - cost_w - 10:
+            draw_text(surf, tag_txt, FONT_SMALL, tag_col, chip.right + 8,
+                      detail.y + 36)
+        ui_text_right(surf, cost_txt, FONT_MONO_S, cost_col, px + pw, detail.y + 37)
+
+        cy = detail.y + 60
+        for line in self._research_wrapped(node.get("desc", ""), FONT_SMALL, pw, 2):
+            draw_text(surf, line, FONT_SMALL, TUI["inactive"], px, cy)
+            cy += 14
+        draw_text(surf, "效果", FONT_SMALL, VISUAL["accent"], px, cy)
+        cy += 14
+        for line in self._research_wrapped(node.get("effect", ""), FONT_S, pw, 2):
+            draw_text(surf, line, FONT_S, VISUAL["text"], px, cy)
+            cy += 17
+
+        unlocks = node.get("unlocks") or []
+        if unlocks:
+            for i, item_id in enumerate(unlocks):
+                name, kind, price = self._research_equipment_info(item_id)
+                prefix = "解锁：" if i == 0 else "　　　"
+                line = f"{prefix}{name}  ·  {kind}  ·  {price} G"
+                draw_text(surf, ui_fit_text(FONT_SMALL, line, pw),
+                          FONT_SMALL, VISUAL["gold"], px, cy)
+                cy += 14
+            cy += 2
+
+        qidx = q_index.get(nid)
+        if st == "active" and qidx is not None:
+            entry = q[qidx]
+            rem = float(entry.get("remaining", 0.0))
+            extra = (f"剩余约 {rem:.1f}s；暂停/移出会保留进度，但不返还数据。")
+        elif st == "queued" and qidx is not None:
+            if running:
+                extra = f"队列位置 #{qidx + 1}；等待中的项目可移出并全额返还数据。"
+            else:
+                extra = "队列已暂停；等待中的项目可移出并全额返还数据。"
+        elif st == "paused":
+            rem = float(self.research_paused.get(nid, node["time"]))
+            extra = (f"已暂停 · 保留约 {rem:.0f}s 进度；继续研究时不重复消耗数据。")
+        elif st == "done":
+            extra = "该项科技已在本局永久生效。"
+        elif st == "available":
+            if enough:
+                extra = "数据充足，可以开始研究。"
+            else:
+                extra = f"数据不足，还差 {cost - self.research_data:.1f} MB。"
+        else:
+            missing = [RESEARCH_NODES[p]["name"] for p in (node.get("prereqs") or [])
+                       if p in RESEARCH_NODES and p not in self.research_done]
+            extra = "需先完成：" + "、".join(missing) if missing else "暂不可用。"
+        slot_bottom = self.research_btn_rect.top - 4
+        for line in self._research_wrapped(extra, FONT_SMALL, pw, 2):
+            if cy + 12 > slot_bottom:
+                break
+            draw_text(surf, line, FONT_SMALL, TUI["subtle"], px, cy)
+            cy += 14
+
+        spec = self._research_button_spec(nid)
+        bcol = spec.get("color", TUI["line"])
+        benabled = bool(spec.get("enabled"))
+        br = self.research_btn_rect
+        bhover = br.collidepoint(mouse) and benabled
+        bfill = shade(bcol, 0.26 if bhover else (0.17 if benabled else 0.07))
+        pygame.draw.rect(surf, bfill, br, border_radius=4)
+        pygame.draw.rect(surf, bcol if benabled else TUI["line"], br,
+                         2 if bhover else 1, border_radius=4)
+        btxt = ui_fit_text(FONT_S, spec.get("label", ""), br.width - 16)
+        draw_text(surf, btxt, FONT_S,
+                  VISUAL["white"] if benabled else TUI["subtle"],
+                  br.centerx, br.centery - 1, center=True)
+
+        # ---- 页签与搜索 ----
+        done_ids = self.research_done
+        for key, rect in self.research_tab_rects:
+            active = key == self.research_tab
+            hover_tab = rect.collidepoint(mouse)
+            if active:
+                tfill, tline, ttxt = shade(VISUAL["accent"], 0.88), VISUAL["accent"], (9, 14, 18)
+            else:
+                tfill = TUI["panel_hi"] if hover_tab else shade(TUI["panel_hi"], 0.72)
+                tline = VISUAL["accent"] if hover_tab else TUI["line"]
+                ttxt = VISUAL["text"] if hover_tab else TUI["inactive"]
+            label = next((lbl for k, lbl in RESEARCH_TAB_ORDER if k == key), key)
+            tids = RESEARCH_TAB_IDS.get(key, [])
+            ndone = sum(1 for x in tids if x in done_ids)
+            draw_text(surf, f"{label}  {ndone}/{len(tids)}", FONT_SMALL, ttxt,
+                      rect.centerx, rect.centery - 1, center=True)
+
+        sr = self.research_search_rect
+        focused = bool(getattr(self, "research_search_focus", False))
+        pygame.draw.rect(surf, (10, 17, 22), sr, border_radius=3)
+        pygame.draw.rect(surf, VISUAL["accent"] if focused else TUI["line"],
+                         sr, 1, border_radius=3)
+        qtxt = str(getattr(self, "research_search", "") or "")
+        shown = qtxt if qtxt else "搜索名称 / ID / 标签..."
+        text_col = VISUAL["text"] if qtxt else TUI["subtle"]
+        draw_text(surf, ui_fit_text(FONT_SMALL, shown, sr.width - 34),
+                  FONT_SMALL, text_col, sr.x + 8, sr.y + 6)
+        if qtxt:
+            xcol = VISUAL["red"] if sr.collidepoint(mouse) else TUI["subtle"]
+            draw_text(surf, "×", FONT_SMALL, xcol, sr.right - 16,
+                      sr.centery - 1, center=True)
+        if focused:
+            cur_x = sr.x + 8 + ui_text_w(FONT_SMALL, qtxt)
+            if cur_x > sr.right - 30:
+                cur_x = sr.right - 30
+            pygame.draw.line(surf, VISUAL["accent"], (cur_x, sr.y + 5),
+                             (cur_x, sr.bottom - 5), 1)
+
+        # ---- 列表 ----
+        ids = self._research_list_ids
+        if not ids:
+            draw_text(surf, "未找到匹配的科技", FONT_SMALL, TUI["subtle"],
+                      browser.centerx, self._research_list_area.centery, center=True)
+        for lid, rect in self.research_list_rects:
+            lnode = RESEARCH_NODES.get(lid)
+            if lnode is None:
+                continue
+            lst = self.research_node_state(lid)
+            lcol = state_colors[lst]
+            lsel = lid == self.research_sel
+            lhov = rect.collidepoint(mouse)
+            pygame.draw.rect(surf, shade(lcol, 0.18 if lsel else (0.14 if lhov else 0.09)),
+                             rect, border_radius=4)
+            pygame.draw.rect(surf, VISUAL["accent_lt"] if lsel else
+                             (lcol if lhov else shade(lcol, 0.62)), rect,
+                             2 if lsel else 1, border_radius=4)
+            if lsel:
+                pygame.draw.rect(surf, shade(VISUAL["accent_lt"], 0.35),
+                                 rect.inflate(4, 4), 1, border_radius=5)
+            self._research_draw_icon(surf, lid, pygame.Rect(rect.x + 6, rect.y + 6, 24, 24))
+            draw_text(surf, ui_fit_text(FONT_SMALL, lnode["name"], rect.width - 40),
+                      FONT_SMALL, VISUAL["white"] if lst != "locked" else TUI["inactive"],
+                      rect.x + 34, rect.y + 5)
+            draw_text(surf, ui_fit_text(FONT_MONO_S,
+                                        f"{int(lnode.get('cost', 0))}MB {int(lnode.get('time', 0))}s",
+                                        rect.width - 40),
+                      FONT_MONO_S, TUI["inactive"], rect.x + 34, rect.y + 20)
+            draw_text(surf, state_labels[lst], FONT_SMALL, lcol,
+                      rect.centerx, rect.y + 38, center=True)
+
+        if self._research_list_max_scroll > 0:
+            la = self._research_list_area
+            track = pygame.Rect(la.right + 7, la.y, 3, la.height)
+            pygame.draw.rect(surf, TUI["line"], track)
+            rows = (len(ids) + 3) // 4
+            thumb_h = max(18, int(la.height * 3 / max(1, rows)))
+            thumb_y = la.y + int((la.height - thumb_h) *
+                                 self.research_scroll / max(1, self._research_list_max_scroll))
+            pygame.draw.rect(surf, VISUAL["accent"], (track.x, thumb_y, 3, thumb_h))
+
+        # ---- 科技树：图例 / 当前页签内部前置连线 ----
+        lx = tree.left + 16
+        for label, lcol in (("可研究", VISUAL["accent"]), ("研究中", VISUAL["cyan"]),
+                            ("排队中", VISUAL["purple"]), ("已暂停", VISUAL["orange"]),
+                            ("已完成", VISUAL["green"]), ("未解锁", TUI["line"])):
+            pygame.draw.rect(surf, lcol, (lx, tree.y + 15, 9, 9))
+            draw_text(surf, label, FONT_SMALL, TUI["inactive"], lx + 14, tree.y + 13)
+            lx += 14 + ui_text_w(FONT_SMALL, label) + 16
+
+        tab_ids = self._research_tab_node_ids()
+        tab_set = set(tab_ids)
+        for nid in tab_ids:
+            tnode = RESEARCH_NODES.get(nid)
+            if tnode is None:
+                continue
+            tr = dict(self.research_node_rects).get(nid)
+            if tr is None:
+                continue
+            for pid in tnode.get("prereqs", []):
+                if pid not in tab_set:
+                    continue
+                sr2 = dict(self.research_node_rects).get(pid)
+                if sr2 is None:
+                    continue
+                sx, sy = sr2.right, sr2.centery
+                tx2, ty2 = tr.left, tr.centery
+                mx = (sx + tx2) // 2
+                if nid in self.research_done:
+                    lcol, lw = VISUAL["green"], 2
+                elif pid in self.research_done:
+                    lcol, lw = VISUAL["accent"], 2
+                else:
+                    lcol, lw = TUI["line"], 1
+                pygame.draw.lines(surf, lcol, False,
+                                  [(sx, sy), (mx, sy), (mx, ty2), (tx2 - 7, ty2)], lw)
+                pygame.draw.polygon(surf, lcol,
+                                    [(tx2, ty2), (tx2 - 8, ty2 - 4), (tx2 - 8, ty2 + 4)])
+
+        for nid, rect in self.research_node_rects:
+            tnode = RESEARCH_NODES.get(nid)
+            if tnode is None:
+                continue
+            tst = self.research_node_state(nid)
+            tcol = state_colors[tst]
+            tsel = nid == self.research_sel
+            thov = rect.collidepoint(mouse)
+            pygame.draw.rect(surf, shade(tcol, 0.20 if tsel else (0.15 if thov else 0.10)),
+                             rect, border_radius=4)
+            pygame.draw.rect(surf, VISUAL["accent_lt"] if tsel else
+                             (tcol if thov else shade(tcol, 0.66)), rect,
+                             2 if tsel else 1, border_radius=4)
+            if tsel:
+                pygame.draw.rect(surf, shade(VISUAL["accent_lt"], 0.35),
+                                 rect.inflate(5, 5), 1, border_radius=5)
+            self._research_draw_icon(surf, nid, pygame.Rect(rect.x + 6, rect.y + 6, 24, 24))
+            draw_text(surf, ui_fit_text(FONT_SMALL, tnode["name"], rect.width - 42),
+                      FONT_SMALL, VISUAL["white"] if tst != "locked" else TUI["inactive"],
+                      rect.x + 34, rect.y + 5)
+            draw_text(surf, ui_fit_text(FONT_MONO_S,
+                                        f"{int(tnode.get('cost', 0))}MB {int(tnode.get('time', 0))}s",
+                                        rect.width - 40),
+                      FONT_MONO_S, TUI["inactive"], rect.x + 34, rect.y + 20)
+            draw_text(surf, state_labels[tst], FONT_SMALL, tcol,
+                      rect.centerx, rect.y + 40, center=True)
+
+        # ---- 拖拽落点提示 ----
+        drag = getattr(self, "_research_drag", None)
+        if drag is not None and drag.get("moved"):
+            target = self._research_queue_drop_index(mouse)
+            if target is not None:
+                qr = self.research_queue
+                line_x = None
+                if target < len(qr):
+                    rr = self.research_queue_rects[target] \
+                        if target < len(self.research_queue_rects) else None
+                    if rr is not None:
+                        line_x = rr.x - 4
+                if line_x is None:
+                    vis = [r for r in self.research_queue_rects if r is not None]
+                    if vis:
+                        line_x = vis[-1].right + 4
+                if line_x is not None:
+                    pygame.draw.line(surf, VISUAL["accent_lt"],
+                                     (line_x, queue.y + 27), (line_x, queue.y + 77), 2)
+
+    # ========================================================
+    #  战备值（CR）/ 后勤 / 低战备故障
+    # ========================================================
+    def use_supply(self):
+        """消耗一份补给补充 CR。"""
         p = self.player
-        if "hp50" in self.unlocks:
-            p.bump("max_hp", 50.0); p.hp = p.max_hp
-        if "shield20" in self.unlocks:
-            p.bump("max_shield", 20.0); p.shield = p.max_shield
-        if "op10" in self.unlocks:
-            p.max_op += 10
-        if "gold100" in self.unlocks:
-            p.gold += 100
+        if p.cr >= CR_CFG["max"] - 0.01:
+            self.toast = "// 战备值已满，无需消耗补给"; self.toast_timer = 1.2
+            return False
+        if p.supplies <= 0:
+            self.toast = "// 没有可用补给"; self.toast_timer = 1.2
+            return False
+        old = p.cr
+        p.supplies -= 1
+        p.cr = min(CR_CFG["max"], p.cr + CR_CFG["supply_cr"])
+        self.toast = f"// 消耗补给：战备值 {old:.0f}% → {p.cr:.0f}%"
+        self.toast_timer = 1.8
+        return True
+
+    def player_shield_usable(self):
+        return self.player.shield_usable()
+
+    def player_outgoing_mult(self):
+        return self.player.cr_modifiers(self.player.cr)["damage_dealt"]
+
+    def player_incoming_mult(self):
+        return self.player.cr_modifiers(self.player.cr)["damage_taken"]
+
+    def player_speed_mult(self):
+        """CR、引擎故障与燃料共同决定的外部航速倍率。"""
+        p = self.player
+        mult = self.player.cr_modifiers(p.cr)["speed"]
+        if p.cr_engine_offline:
+            mult *= CR_CFG["perm_engine_speed"]
+        elif p.cr_engine_fault > 0.0:
+            mult *= CR_CFG["engine_temp_speed"]
+        if p.fuel <= 0.0:
+            mult *= CR_CFG["fuel_empty_speed"]
+        return mult
+
+    def update_cr(self, dt):
+        p = self.player
+        # 临时故障计时衰减（离开战斗时会在下方统一清除）
+        for kind in list(p.cr_weapon_faults):
+            left = p.cr_weapon_faults[kind] - dt
+            if left <= 0.0:
+                p.cr_weapon_faults.pop(kind, None)
+            else:
+                p.cr_weapon_faults[kind] = left
+        p.cr_engine_fault = max(0.0, p.cr_engine_fault - dt)
+        p.cr_shield_fault = max(0.0, p.cr_shield_fault - dt)
+        # 舰载机损失惩罚随时间恢复
+        p.wing_loss_penalty = max(
+            0.0, p.wing_loss_penalty - CR_CFG["wing_penalty_decay"] * dt)
+
+        # 接战判定：附近有存活敌人；有 1.5 秒缓冲，避免边界抖动
+        nearby = [e for e in self.enemies
+                  if not e.dead
+                  and e.pos.distance_to(p.pos) <= CR_CFG["combat_range"]]
+        if nearby:
+            if getattr(self, "cr_combat_timer", 0.0) <= 0.0:
+                p.peak_timer = p.max_peak_time()
+            self.cr_combat_timer = CR_CFG["combat_grace"]
+        else:
+            self.cr_combat_timer = max(
+                0.0, getattr(self, "cr_combat_timer", 0.0) - dt)
+        in_combat = self.cr_combat_timer > 0.0
+        was_combat = getattr(self, "cr_in_combat", False)
+        if was_combat and not in_combat:
+            p.clear_cr_faults()
+            self.toast = "// 脱离战斗：战备值恢复中"; self.toast_timer = 1.5
+        self.cr_in_combat = in_combat
+
+        if in_combat:
+            # 峰值时间耗尽后才开始掉 CR
+            p.peak_timer = max(0.0, p.peak_timer - dt)
+            if p.peak_timer <= 0.0:
+                decay = CR_CFG["peak_decay"] * max(
+                    0.1, getattr(p, "cr_decay_mult", 1.0))
+                p.cr = max(0.0, p.cr - decay * dt)
+            # 研究科技后，少量敌人接战时仍能缓慢恢复
+            rd = getattr(self, "research_done", ())
+            if ("tactical_supply" in rd
+                    and 0 < len(nearby) <= CR_CFG["tactical_max_enemies"]):
+                p.cr = min(CR_CFG["max"],
+                           p.cr + CR_CFG["tactical_recover"] * dt)
+            self._cr_update_faults(dt)
+        else:
+            p.peak_timer = p.max_peak_time()
+            p.cr = min(CR_CFG["max"], p.cr + CR_CFG["out_recover"] * dt)
+            # 脱离接战后整备导弹（战斗中的弹药损失只在当前战斗生效）
+            p.missile_ammo = min(
+                p.missile_max,
+                p.missile_ammo + CR_CFG["missile_restock"] * dt)
+        p.cr = max(0.0, min(CR_CFG["max"], p.cr))
+
+    def _cr_update_faults(self, dt):
+        """低于 40% / 20% 时的故障判定。"""
+        p = self.player
+        cr = p.cr
+        if cr < 40.0:
+            self.cr_fault_timer = getattr(self, "cr_fault_timer", 0.0) - dt
+            if self.cr_fault_timer <= 0.0:
+                self.cr_fault_timer = CR_CFG["fault_interval"]
+                chance = min(1.0, (40.0 - cr) / 40.0) * CR_CFG["fault_chance"]
+                if random.random() < chance:
+                    self._cr_trigger_fault()
+        if cr < 20.0:
+            self.cr_perm_timer = getattr(self, "cr_perm_timer", 0.0) - dt
+            if self.cr_perm_timer <= 0.0:
+                self.cr_perm_timer = CR_CFG["perm_interval"]
+                chance = min(1.0, (20.0 - cr) / 20.0) * CR_CFG["perm_chance"]
+                if random.random() < chance:
+                    self._cr_trigger_perm_fault()
+
+    def _cr_trigger_fault(self):
+        """CR<40 的临时故障：导弹丢失 / 武器 / 引擎 / 护盾。"""
+        p = self.player
+        cr = p.cr
+        cands = []
+        if p.missile_ammo > 0.0:
+            cands.append("missile")
+        if cr > 0.0:
+            weapons = [k for k in p.weapon_kinds() if not p.weapon_offline(k)]
+            if weapons:
+                cands.append("weapon")
+            if not p.cr_engine_offline and p.cr_engine_fault <= 0.0:
+                cands.append("engine")
+            if not p.cr_shield_offline and p.cr_shield_fault <= 0.0:
+                cands.append("shield")
+        if not cands:
+            return
+        weights = {"missile": 0.35, "weapon": 0.25, "engine": 0.20, "shield": 0.20}
+        ev = random.choices(cands, weights=[weights[c] for c in cands], k=1)[0]
+        if ev == "missile":
+            if cr < 10.0 and random.random() < CR_CFG["missile_wipe_chance"]:
+                lost = p.missile_ammo
+            else:
+                lost = max(1.0, p.missile_ammo * random.uniform(
+                    CR_CFG["missile_loss_min"], CR_CFG["missile_loss_max"]))
+            p.missile_ammo = max(0.0, p.missile_ammo - lost)
+            self.toast = f"// 战备不足：丢失 {int(round(lost))} 枚导弹弹药"
+            self.toast_timer = 1.6
+        elif ev == "weapon":
+            weapons = [k for k in p.weapon_kinds() if not p.weapon_offline(k)]
+            if not weapons:
+                return
+            kind = random.choice(weapons)
+            p.cr_weapon_faults[kind] = CR_CFG["fault_time"]
+            self.toast = "// 低战备：武器故障临时离线"; self.toast_timer = 1.6
+        elif ev == "engine":
+            p.cr_engine_fault = CR_CFG["fault_time"]
+            self.toast = "// 低战备：引擎故障，航速下降"; self.toast_timer = 1.6
+        elif ev == "shield":
+            p.cr_shield_fault = CR_CFG["shield_fault_time"]
+            self.toast = "// 低战备：护盾临时离线"; self.toast_timer = 1.6
+
+    def _cr_trigger_perm_fault(self):
+        """CR<20 的持续故障：武器/引擎离线到战斗结束，或结构受损。"""
+        p = self.player
+        cands = []
+        regular_all = [k for k in p.weapon_kinds() if k != "hva"]
+        regular = [k for k in regular_all if not p.weapon_offline(k)]
+        offline_regular = [k for k in regular_all if k in p.cr_weapon_offline]
+        # 除保底武器 HVA 外，再保证至少留一门常规武器不会永久下线
+        if regular and len(offline_regular) < max(0, len(regular_all) - 1):
+            cands.append("weapon")
+        if not p.cr_engine_offline:
+            cands.append("engine")
+        cands.append("hull")
+        weights = {"weapon": 0.45, "engine": 0.30, "hull": 0.25}
+        ev = random.choices(cands, weights=[weights[c] for c in cands], k=1)[0]
+        if ev == "weapon":
+            kind = random.choice(regular)
+            p.cr_weapon_offline.add(kind)
+            p.cr_weapon_faults.pop(kind, None)
+            self.toast = "// 战备崩溃：一门武器离线至战斗结束"
+            self.toast_timer = 1.8
+        elif ev == "engine":
+            p.cr_engine_offline = True
+            self.toast = "// 战备崩溃：引擎离线至战斗结束"
+            self.toast_timer = 1.8
+        elif ev == "hull":
+            dmg = random.uniform(CR_CFG["hull_damage_min"], CR_CFG["hull_damage_max"])
+            self.cr_damage_hull(dmg)
+
+    def cr_damage_hull(self, dmg):
+        """低战备造成的结构伤害：无视护盾与装甲。"""
+        p = self.player
+        if self.dev.god_mode or self.invuln > 0:
+            return
+        p.hp = max(0.0, p.hp - dmg)
+        p.shield_hit_timer = COMBAT_CFG["shield_hit_flash"]
+        self.spawn_particles(p.pos, VISUAL["red"], 6, speed=150, life=0.4)
+        self.shake = max(self.shake, 5)
+        self.toast = "// 战备崩溃：舰体结构受损"; self.toast_timer = 1.6
+        if p.hp <= 0.0:
+            stats = getattr(self, "run_stats", None)
+            if stats is not None:
+                stats["death_dtype"] = "structure"
+                stats["death_src"] = self._source_kind_at(None)
+            self.state = "dead"; delete_save(); self.can_continue = False; self._run_live = False
+
+    def on_player_fighter_lost(self, f):
+        """舰载机被击毁：整备速度下降；无人机不计。"""
+        if getattr(f, "role", "") == "drone":
+            return
+        p = self.player
+        p.wing_loss_penalty = min(1.0, p.wing_loss_penalty + CR_CFG["wing_loss_penalty"])
+        self.toast = "// 舰载机被击毁：整备速度下降"; self.toast_timer = 1.2
 
     # ========================================================
     #  幅能（Flux）
@@ -11713,7 +15955,9 @@ class Game:
             p.flux = max(0.0, p.flux - p.flux_dissipation * dt)
 
     def can_fire(self):
-        return self.player.overload_timer <= 0
+        p = self.player
+        return (p.overload_timer <= 0
+                and p.cr >= CR_CFG["attack_min"])
 
     def _file_icon(self, folder, name, size):
         key = (folder, name, size)
@@ -12384,55 +16628,473 @@ class Game:
                                  (sx - w // 2 + int(w * ratio), sy - r - 7), 1)
 
     # ========================================================
-    #  遗迹与文件
+    #  打捞点（原“遗迹”）与战利品
     # ========================================================
+    SALVAGE_ROW_H = 42
+
+    def _salvage_heavy_bonus(self):
+        """舰上重型机械对稀有战利品的加成系数（0 ~ cap）。"""
+        p = self.player
+        hb = SALVAGE_CFG["heavy_bonus"]
+        count = max(0, int(p.resource_cargo.get("heavymachinery", 0)))
+        return min(float(hb["cap"]), float(count) / float(hb["per"]))
+
+    def _salvage_pick_type(self):
+        sites = SALVAGE_CFG["sites"]
+        ids = list(sites.keys())
+        weights = [max(0.0, float(sites[sid].get("weight", 1))) for sid in ids]
+        total = sum(weights)
+        if total <= 0.0:
+            return ids[0]
+        return random.choices(ids, weights=weights, k=1)[0]
+
+    def _salvage_add_site(self):
+        cfg = EVENT_CFG["ruins"]
+        p = self.player
+        ang = random.uniform(0, math.tau)
+        pos = p.pos + Vector2(math.cos(ang), math.sin(ang)) * random.uniform(*cfg["spawn_dist"])
+        st = self._salvage_pick_type()
+        self.ruins.append({"pos": pos, "t": 0.0, "type": st})
+        self.toast = "// 侦测到打捞信号：%s" % SALVAGE_CFG["sites"][st]["name"]
+        self.toast_timer = 2.4
+
+    def _salvage_intel_text(self):
+        return ("星系舰队日志：在打捞的“人之领-勘探舰”数据库中解析出一段航迹记录——"
+                "目标为一艘尚未被发现的人之领-勘探母舰。沿该航迹继续搜索。")
+
+    def _salvage_log_intel(self):
+        text = self._salvage_intel_text()
+        if text not in self.logs:
+            self.logs.append(text)
+        self._push_net_event("// " + text, tag="档案")
+
+    def _salvage_entry(self, kind, sid, count):
+        if kind == "res":
+            return self._inv_resource_entry(sid, count)
+        if kind == "core":
+            return self._inv_make_entry("core", sid, AI_CORE_CFG.get(sid, {}).get("name", sid), count)
+        if kind == "item":
+            return self._inv_make_entry("item", sid, COLONY_ITEM_CFG.get(sid, {}).get("name", sid), count)
+        if kind in ("weapon", "lpc"):
+            return self._inv_make_entry(kind, sid, weapon_display_name(sid), count)
+        if kind == "blueprint":
+            node = RESEARCH_NODES.get(sid, {})
+            return self._inv_make_entry("blueprint", sid, node.get("name", sid), count)
+        return None
+
+    def _salvage_unit_value(self, kind, sid):
+        """单件战利品的基础价值（drop_value 累计与按价值换算数量用）。"""
+        if kind == "res":
+            return float(SALVAGE_CFG["values"].get(sid, 100.0))
+        if kind == "core":
+            return float(SALVAGE_CFG["ai_values"].get(sid, 15000.0))
+        if kind == "item":
+            return float(SALVAGE_CFG.get("item_value", 5000.0))
+        if kind == "weapon":
+            return float(WEAPON_SPEC.get(sid, {}).get("price", 50.0))
+        if kind == "lpc":
+            return float(LPC_CFG.get(sid, {}).get("price", 50.0))
+        return 0.0
+
+    def _salvage_roll_group(self, group_name, bonus=0.0, core_left=None):
+        """按权重从池中抽 1 条，返回 (kind, id) 或 None（nothing）。"""
+        entries = SALVAGE_CFG["groups"].get(group_name)
+        if not entries:
+            return None
+        pool = []
+        total = 0.0
+        for kind, sid, weight in entries:
+            w = max(0.0, float(weight))
+            if w <= 0.0:
+                continue
+            if kind == "blueprint" and sid in self.research_done:
+                continue
+            if kind == "core" and core_left is not None and core_left <= 0:
+                continue
+            if kind == "nothing":
+                pool.append((None, w))
+            else:
+                # 重型机械提高稀有物品（核心/物品/蓝图/武器/战机）的出现权重
+                if kind in ("core", "item", "blueprint", "weapon", "lpc"):
+                    w *= 1.0 + bonus
+                pool.append(((kind, sid), w))
+            total += w
+        if total <= 0.0:
+            return None
+        r = random.uniform(0.0, total)
+        acc = 0.0
+        for payload, w in pool:
+            acc += w
+            if r <= acc:
+                return payload
+        return None
+
+    def _salvage_roll(self, typ):
+        """按 Starsector 的 drop_value / drop_random 规则掷出一次打捞的战利品清单。"""
+        scfg = SALVAGE_CFG["sites"].get(typ) or SALVAGE_CFG["sites"]["detector"]
+        bonus = self._salvage_heavy_bonus()
+        hb = SALVAGE_CFG["heavy_bonus"]
+        scale = SALVAGE_CFG.get("scale", {})
+        value_scale = float(scale.get("value", 1.0))
+        roll_scale = float(scale.get("roll", 1.0))
+        value_mult = (1.0 + bonus * float(hb.get("qty", 0.5))) * value_scale
+        core_max = int(scfg.get("core_max", 0))
+        counts = {}
+        order = []
+
+        def core_left():
+            if core_max <= 0:
+                return None
+            total = sum(q for (k, _), q in counts.items() if k == "core")
+            return core_max - total
+
+        def add(kind, sid, qty):
+            if qty <= 0:
+                return
+            key = (kind, sid)
+            if key not in counts:
+                counts[key] = 0
+                order.append(key)
+            counts[key] += qty
+
+        # drop_value：反复抽池，累计基础价值达到目标（目标随重型机械与 scale.value 提高）
+        for spec in scfg.get("drop_value", []):
+            group_name, target = spec[0], float(spec[1]) * value_mult
+            acc = 0.0
+            guard = 0
+            while acc < target and guard < 4000:
+                guard += 1
+                picked = self._salvage_roll_group(group_name, bonus, core_left())
+                if picked is None:
+                    continue
+                kind, sid = picked
+                add(kind, sid, 1)
+                acc += self._salvage_unit_value(kind, sid)
+
+        # drop_random：group:N（N 次，每次 1 件）或 group:CxV（C 次，按价值换算数量）
+        for spec in scfg.get("drop_random", []):
+            group_name = spec[0]
+            chances = float(spec[1])
+            fixed = float(spec[2]) if len(spec) > 2 else 0.0
+            if fixed > 0.0:
+                modified = chances * roll_scale
+                n = int(modified)
+                if random.random() < modified - n:
+                    n += 1
+                for _ in range(n):
+                    picked = self._salvage_roll_group(group_name, bonus, core_left())
+                    if picked is None:
+                        continue
+                    kind, sid = picked
+                    base = self._salvage_unit_value(kind, sid)
+                    if kind in ("core", "item", "blueprint", "weapon", "lpc"):
+                        qty = 1
+                    else:
+                        v = fixed * value_mult * random.uniform(0.5, 1.5)
+                        qty = max(1, int(v / max(1.0, base)))
+                    add(kind, sid, qty)
+            else:
+                modified = chances * roll_scale
+                # 小数次数（如 0.1）表示概率，受重型机械概率加成
+                if 0.0 < chances < 1.0:
+                    modified *= 1.0 + bonus
+                n = int(modified)
+                if random.random() < modified - n:
+                    n += 1
+                for _ in range(n):
+                    picked = self._salvage_roll_group(group_name, bonus, core_left())
+                    if picked is not None:
+                        add(picked[0], picked[1], 1)
+
+        entries = []
+        for kind, sid in order:
+            qty = counts[(kind, sid)]
+            entry = self._salvage_entry(kind, sid, qty)
+            if entry is None:
+                continue
+            entries.append({"kind": kind, "id": sid,
+                            "name": entry["name"], "count": qty,
+                            "reward": entry})
+        if scfg.get("intel") and random.random() < float(scfg["intel"]):
+            entries.append({"kind": "intel", "id": "survey_mothership_intel",
+                            "name": "人之领-勘探母舰情报", "count": 1, "reward": None})
+        return entries
+
     def update_ruins(self, dt):
         p = self.player
         cfg = EVENT_CFG["ruins"]
         if len(self.ruins) < cfg["max"]:
             self.ruin_timer -= dt
             if self.ruin_timer <= 0:
-                self.ruin_timer = cfg["interval"]
-                ang = random.uniform(0, math.tau)
-                pos = p.pos + Vector2(math.cos(ang), math.sin(ang)) * random.uniform(
-                    *cfg["spawn_dist"])
-                self.ruins.append({"pos": pos, "t": 0.0})
-                self.toast = "// 侦测到遗迹信号"; self.toast_timer = 2.0
+                iv = cfg["interval"]
+                self.ruin_timer = random.uniform(*iv) if isinstance(iv, (tuple, list)) else float(iv)
+                self._salvage_add_site()
         for r in list(self.ruins):
+            if r.get("looted") or r.get("salvaged"):
+                continue
             if p.pos.distance_to(r["pos"]) < cfg["loot_range"]:
                 r["t"] += dt
-                if r["t"] >= cfg["loot_time"]:
-                    self.loot_ruin(r)
+                if r["t"] >= cfg["loot_time"] and self.salvage is None:
+                    self.open_salvage(r)
         for r in list(self.ruins):
-            if r.get("looted"):
+            if r.get("looted") or r.get("salvaged"):
                 self.ruins.remove(r)
 
     def loot_ruin(self, r):
-        r["looted"] = True
-        files = [f for f in self.log_files() if f not in self.logs]
-        if not files:
-            self.toast = "// 遗迹已归档"; self.toast_timer = 1.6
+        """打捞完成：掷出本次战利品并打开战利品选择界面。"""
+        if r.get("looted") or r.get("salvaged"):
             return
-        f = files[0]
-        self.logs.append(f)
-        self.unlock_archive("FILE", f)
-        self.toast = f"// 获得文件：{f}"; self.toast_timer = 2.4
-        self.play_ui("UI/colony_industry_grade_up.ogg", 0.9, 0.1)
+        if "type" not in r:
+            r["type"] = "detector"
+        r["t"] = EVENT_CFG["ruins"]["loot_time"]
+        entries = self._salvage_roll(r["type"])
+        if not entries:
+            r["looted"] = True
+            name = SALVAGE_CFG["sites"].get(r["type"], SALVAGE_CFG["sites"]["detector"])["name"]
+            self.toast = "// %s：没有可回收的物资" % name
+            self.toast_timer = 1.8
+            return
+        self.open_salvage(r, entries)
+
+    def open_salvage(self, r, entries=None):
+        typ = r.get("type", "detector")
+        if typ not in SALVAGE_CFG["sites"]:
+            typ = "detector"
+        if entries is None:
+            entries = self._salvage_roll(typ)
+        self.salvage = {"site": r, "type": typ, "entries": entries,
+                        "selected": set(), "scroll": 0}
+        self.state = "salvage"
+        self.toast = "// 打捞点：%s" % SALVAGE_CFG["sites"][typ]["name"]
+        self.toast_timer = 2.0
+
+    def close_salvage(self):
+        sv = self.salvage
+        if sv is not None:
+            r = sv["site"]
+            r["looted"] = True
+            if r in self.ruins:
+                self.ruins.remove(r)
+            if sv["type"] == "survey_ship" and any(e["kind"] == "intel" for e in sv["entries"]):
+                self._salvage_log_intel()
+        self.salvage = None
+        self.state = "playing"
+
+    def _salvage_give(self, entry):
+        """把一条战利品发放到玩家存档数据，返回是否成功。"""
+        kind = entry["kind"]
+        sid = entry["id"]
+        qty = int(entry["count"])
+        if qty <= 0:
+            return False
+        p = self.player
+        if kind == "res":
+            p.resource_cargo[sid] = max(0, int(p.resource_cargo.get(sid, 0))) + qty
+            return True
+        if kind == "core":
+            self.ai_cores[sid] = max(0, int(self.ai_cores.get(sid, 0))) + qty
+            return True
+        if kind == "item":
+            self.colony_items.extend([sid] * qty)
+            return True
+        if kind in ("weapon", "lpc"):
+            p.owned_weapons[sid] = max(0, int(p.owned_weapons.get(sid, 0))) + qty
+            return True
+        if kind == "blueprint":
+            if sid in self.research_done or sid not in RESEARCH_NODES:
+                return False
+            self.research_complete(sid)
+            return True
+        if kind == "intel":
+            self._salvage_log_intel()
+            return True
+        return False
+
+    def _salvage_take_selected(self):
+        sv = self.salvage
+        if sv is None:
+            return
+        picked = [i for i in sorted(sv["selected"]) if 0 <= i < len(sv["entries"])]
+        got = 0
+        for i in picked:
+            if self._salvage_give(sv["entries"][i]):
+                got += 1
+        if picked:
+            self.play_ui("UI/colony_industry_grade_up.ogg", 0.8, 0.1)
+        sv["entries"] = [e for i, e in enumerate(sv["entries"]) if i not in set(picked)]
+        sv["selected"] = set()
+        sv["scroll"] = 0
+        if not sv["entries"]:
+            self.toast = "// 已取走全部物资（%d 项）" % got
+            self.toast_timer = 2.0
+            self.close_salvage()
+
+    def _salvage_take_all(self):
+        sv = self.salvage
+        if sv is None:
+            return
+        sv["selected"] = set(range(len(sv["entries"])))
+        self._salvage_take_selected()
+
+    def _salvage_layout(self):
+        pw = int(min(980, WIDTH - 60))
+        ph = int(min(760, HEIGHT - 40))
+        panel = pygame.Rect((WIDTH - pw) // 2, (HEIGHT - ph) // 2, pw, ph)
+        inner = panel.inflate(-40, -20)
+        top = inner.top + 78
+        footer = inner.bottom - 64
+        list_rect = pygame.Rect(inner.left, top, inner.width, max(60, footer - top - 10))
+        bw, bh = 190, 42
+        by = inner.bottom - bh - 4
+        btns = []
+        bx = inner.right - bw
+        for key, label in (("take", "带走选中 [Space]"),
+                           ("all", "全部带走 [Enter]"),
+                           ("close", "关闭 [Esc]")):
+            btns.append((key, pygame.Rect(bx, by, bw, bh), label))
+            bx -= bw + 12
+        return panel, inner, list_rect, btns
+
+    def _salvage_max_scroll(self, list_rect):
+        sv = self.salvage
+        if sv is None:
+            return 0
+        total = len(sv["entries"]) * self.SALVAGE_ROW_H
+        return max(0, total - (list_rect.height - 8))
+
+    def _handle_salvage_event(self, event):
+        sv = self.salvage
+        if sv is None:
+            return True
+        panel, inner, list_rect, btns = self._salvage_layout()
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                self.close_salvage()
+            elif event.key == pygame.K_SPACE:
+                self._salvage_take_selected()
+            elif event.key == pygame.K_RETURN:
+                self._salvage_take_all()
+            elif event.key in (pygame.K_UP, pygame.K_w):
+                sv["scroll"] = max(0, sv.get("scroll", 0) - self.SALVAGE_ROW_H)
+            elif event.key in (pygame.K_DOWN, pygame.K_s):
+                sv["scroll"] = min(self._salvage_max_scroll(list_rect),
+                                   sv.get("scroll", 0) + self.SALVAGE_ROW_H)
+            return True
+        if event.type == pygame.MOUSEWHEEL:
+            sv["scroll"] = max(0, min(self._salvage_max_scroll(list_rect),
+                                      sv.get("scroll", 0) - event.y * self.SALVAGE_ROW_H))
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            mx, my = event.pos
+            for key, rect, _label in btns:
+                if rect.collidepoint(mx, my):
+                    if key == "take":
+                        self._salvage_take_selected()
+                    elif key == "all":
+                        self._salvage_take_all()
+                    else:
+                        self.close_salvage()
+                    return True
+            if list_rect.collidepoint(mx, my):
+                for i, rect in getattr(self, "_salvage_row_rects", {}).items():
+                    if rect.collidepoint(mx, my) and i < len(sv["entries"]):
+                        if i in sv["selected"]:
+                            sv["selected"].discard(i)
+                        else:
+                            sv["selected"].add(i)
+                        break
+            return True
+        return True
 
     def draw_ruins(self, surf, cam, zoom, p):
         for r in self.ruins:
             sx, sy = self.world_to_screen(r["pos"], cam, zoom)
-            col = VISUAL["purple"]
+            typ = r.get("type", "detector")
+            scfg = SALVAGE_CFG["sites"].get(typ, SALVAGE_CFG["sites"]["detector"])
+            col = scfg.get("color", VISUAL["purple"])
             r_ = max(6, int(26 * zoom))
             pygame.draw.polygon(surf, col, [(sx, sy - r_), (sx + r_, sy), (sx, sy + r_), (sx - r_, sy)], 1)
             pygame.draw.circle(surf, shade(col, 0.4), (sx, sy), r_ + 12, 1)
-            draw_text(surf, "遗迹", FONT_MONO_S, col, sx, sy - r_ - 16, center=True)
+            draw_text(surf, scfg["name"], FONT_MONO_S, col, sx, sy - r_ - 16, center=True)
             if r["t"] > 0:
                 self._seg_bar(surf, sx - 30, sy + r_ + 6, 60, 4,
                               min(1.0, r["t"] / EVENT_CFG["ruins"]["loot_time"]), col, cells=10)
 
+    def draw_salvage_panel(self, surf):
+        sv = self.salvage
+        if sv is None:
+            return
+        o = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        o.fill((0, 0, 0, 218)); surf.blit(o, (0, 0))
+        panel, inner, list_rect, btns = self._salvage_layout()
+        scfg = SALVAGE_CFG["sites"].get(sv["type"], SALVAGE_CFG["sites"]["detector"])
+        tui_panel(surf, panel, "SALVAGE // 打捞战利品")
+        draw_text(surf, "打捞点：%s" % scfg["name"], FONT_MONO_L, scfg.get("color", VISUAL["purple"]),
+                  inner.left, inner.top + 8)
+        draw_text(surf, scfg.get("desc", ""), FONT_SMALL, TUI["inactive"],
+                  inner.left, inner.top + 40)
+        bonus = self._salvage_heavy_bonus()
+        draw_text(surf, "重型机械加成：稀有物品概率 +%d%% / 数量 +%d%%" % (
+            int(round(bonus * 100)),
+            int(round(bonus * float(SALVAGE_CFG["heavy_bonus"]["qty"]) * 100))),
+            FONT_SMALL, VISUAL["accent"], inner.left, inner.top + 60)
+        ui_text_right(surf, "剩余 %d 项" % len(sv["entries"]), FONT_SMALL,
+                      TUI["inactive"], inner.right, inner.top + 60)
+        pygame.draw.rect(surf, TUI["panel"], list_rect)
+        pygame.draw.rect(surf, TUI["line"], list_rect, 1)
+        row_h = self.SALVAGE_ROW_H
+        scroll = max(0, min(self._salvage_max_scroll(list_rect), sv.get("scroll", 0)))
+        sv["scroll"] = scroll
+        self._salvage_row_rects = {}
+        if not sv["entries"]:
+            draw_text(surf, "没有剩余物资", FONT_S, TUI["subtle"],
+                      list_rect.centerx, list_rect.centery, center=True)
+        mouse = pygame.mouse.get_pos()
+        old_clip = surf.get_clip()
+        surf.set_clip(list_rect.inflate(-4, -4))
+        first = max(0, scroll // row_h)
+        last = min(len(sv["entries"]), first + list_rect.height // row_h + 2)
+        for i in range(first, last):
+            e = sv["entries"][i]
+            ry = list_rect.top + 4 + i * row_h - scroll
+            rect = pygame.Rect(list_rect.left + 6, ry, list_rect.width - 12, row_h - 4)
+            sel = i in sv["selected"]
+            hover = rect.collidepoint(mouse)
+            pygame.draw.rect(surf, TUI["selected"] if sel else (TUI["panel_hi"] if hover else TUI["panel"]), rect)
+            pygame.draw.rect(surf, VISUAL["accent"] if sel else TUI["line"], rect, 1)
+            entry = e.get("reward")
+            icon = self.inv_icon(entry, 30) if entry is not None else None
+            if icon is not None:
+                surf.blit(icon, (rect.x + 6, rect.y + 4))
+            draw_text(surf, ui_fit_text(FONT_S, e["name"], rect.width - 190),
+                      FONT_S, VISUAL["text"], rect.x + 44, rect.y + 5)
+            kind_label = (self.INV_KIND_LABEL.get(entry["kind"], entry["kind"])
+                          if entry is not None else "情报")
+            draw_text(surf, kind_label, FONT_SMALL, TUI["subtle"], rect.x + 44, rect.y + 23)
+            ui_text_right(surf, "×%d" % e["count"], FONT_MONO_S,
+                          VISUAL["accent"] if sel else VISUAL["text"], rect.right - 12, rect.y + 11)
+            self._salvage_row_rects[i] = rect
+        surf.set_clip(old_clip)
+        draw_text(surf, "点击条目选择/取消 · 滚轮或上下键滚动", FONT_SMALL, TUI["subtle"],
+                  list_rect.x + 4, list_rect.bottom + 3)
+        for key, rect, label in btns:
+            if key == "take":
+                enabled = bool(sv["selected"])
+                primary = True
+            elif key == "all":
+                enabled = bool(sv["entries"])
+                primary = False
+            else:
+                enabled = True
+                primary = False
+            self._draw_button(surf, rect, label, enabled, primary)
+
     def launch_lpc(self):
         p = self.player
+        if p.cr <= 0.0:
+            self.toast = "// 战备值耗尽：战机整备冻结"; self.toast_timer = 1.4
+            self.play_ui("UI/ui_static01.ogg", 0.6, 0.1)
+            return False
         bays = self.lpc_bays()
         if not bays:
             self.toast = "// 没有可用的战机槽"; self.toast_timer = 1.2
@@ -12477,11 +17139,6 @@ class Game:
         cands = [e for e in self.enemies if not e.dead]
         if not cands:
             return None
-        # 集火指令：玩家用 Z 标记的目标优先（支援机除外）
-        focus = getattr(self, "summon_target", None)
-        if focus is not None and not focus.dead and f.role != "support":
-            if f.pos.distance_to(focus.pos) < LPC_AI_CFG["target"]["focus_range"]:
-                return focus
         sid = getattr(f, "squad_id", 0)
         if sid:
             st = self.squad_targets.get(sid)
@@ -12603,8 +17260,11 @@ class Game:
 
     def update_lpcs(self, dt):
         p = self.player
-        for i in list(self.lpc_cd):
-            self.lpc_cd[i] = max(0.0, self.lpc_cd[i] - dt)
+        # CR 低下 / 舰载机战损会拖慢整备；CR=0 时立即冻结
+        readiness = p.fighter_readiness_rate()
+        if readiness > 0.0:
+            for i in list(self.lpc_cd):
+                self.lpc_cd[i] = max(0.0, self.lpc_cd[i] - dt * readiness)
         for f in list(self.fighters):
             ttl = getattr(f, "ttl", None)
             if ttl is not None:
@@ -13108,7 +17768,7 @@ class Game:
                 p.hp -= z.dps * dt * res
                 if p.hp <= 0:
                     p.hp = 0
-                    self.state = "dead"; delete_save(); self.can_continue = False
+                    self.state = "dead"; delete_save(); self.can_continue = False; self._run_live = False
             for e in self.enemies:
                 if e.dead:
                     continue
@@ -14045,6 +18705,7 @@ class Game:
         # 殖民地姿态：配给 / 疏散 / 掩体化会压低出生与迁入
         posture_f = float(self.colony_posture_info(c)[1]["pop_growth"])
         growth = raw * living_f * rad_f * posture_f
+        growth *= 1.0 + self.research_bonus("population_growth")
         # 把净变化拆成出生/迁入（增长）与死亡/迁出（减少）。
         # 死亡只来自殖民本体遭到实际攻击；只有一座殖民地时无处可迁，不会迁出。
         if growth >= 0:
@@ -14084,6 +18745,7 @@ class Game:
             "辐射": rad_f - 1.0,
             "姿态": posture_f - 1.0,
             "稳定度": (0.55 + 0.45 * stab) - 1.0,
+            "科研": self.research_bonus("population_growth"),
         }
         return growth, c.pop_factors
 
@@ -14107,10 +18769,11 @@ class Game:
         need_food = c.pop * cfg["pop_food"]
         if self.nuclear_alert_level() <= NUCLEAR_CFG["ration_alert"]:
             need_food *= NUCLEAR_CFG["ration_food_mult"]
+        need_cut = 1.0 - self.research_bonus("living_need")
         return {"food": need_food,
-                "goods": c.pop * cfg["pop_goods"],
-                "luxurygoods": c.pop * cfg["pop_luxury"],
-                "drugs": c.pop * cfg["pop_drugs"]}
+                "goods": c.pop * cfg["pop_goods"] * need_cut,
+                "luxurygoods": c.pop * cfg["pop_luxury"] * need_cut,
+                "drugs": c.pop * cfg["pop_drugs"] * need_cut}
 
     def colony_living_from_sat(self, c):
         w = COLONY_CFG["living_weights"]
@@ -14171,6 +18834,7 @@ class Game:
         eff *= 1.0 - RADIATION_CFG["colony_prod_penalty"] * self.colony_radiation_strength(c)
         # 殖民地姿态 C5–C1：越接近核冬天，非必要产业越让位给生存
         eff *= float(self.colony_posture_info(c)[1]["industry"])
+        eff *= 1.0 + self.research_bonus("industry_output")
         return eff
 
     def colony_output_mult(self, c, fid, rid):
@@ -14195,6 +18859,12 @@ class Game:
     # --------------------------------------------------------
     #  生产链：先本地库存，再从交通网络进口；缺料即停产
     # --------------------------------------------------------
+    def colony_recipe_scale(self, block, lv):
+        """一组配方每周期按满产计的工作规模：加工=批次数，其余=设施等级。"""
+        if block.get("in") and block.get("out"):
+            return float(block.get("cap", 1.0)) * float(lv)
+        return float(lv)
+
     def colony_trade_needs(self, c):
         """估算下一轮本地需求：工业投入 + 人口消耗 + 巡逻燃料。"""
         needs = {rid: 0.0 for rid in COLONY_RES_ORDER}
@@ -14207,14 +18877,18 @@ class Game:
             variants = recipe.get("variants")
             blocks = variants if variants else (recipe,)
             for block in blocks:
+                scale = self.colony_recipe_scale(block, lv)
                 for rid, amt in (block.get("in") or {}).items():
-                    needs[rid] = needs.get(rid, 0.0) + float(amt) * float(lv)
+                    needs[rid] = needs.get(rid, 0.0) + float(amt) * scale
         for rid, amt in self.colony_pop_demands(c).items():
             needs[rid] = needs.get(rid, 0.0) + float(amt)
         if c.facilities.get("patrol", 0) > 0:
             own = [a for a in getattr(self, "allies", ())
                    if getattr(a, "home_colony", None) is c]
             needs["fuel"] += len(own) * PATROL_CFG["fuel_per_ship_tick"]
+        lab_lv = min(3, max(0, int(c.facilities.get("laboratory", 0) or 0)))
+        if lab_lv > 0:
+            needs["supplies"] += RESEARCH_CFG["lab_supply"][lab_lv]
         return needs
 
     def colony_trade_keep(self, c, rid, needs=None):
@@ -14273,8 +18947,18 @@ class Game:
         return moved
 
     def colony_run_recipe(self, c, fid, lv, recipe, cap):
-        """执行一组配方：先按需进口，再按最紧缺原料比例减产，最后产出。"""
-        need = {rid: amt * lv for rid, amt in recipe.get("in", {}).items()}
+        """执行一组配方：先按需进口，再按实际投入结算。
+
+        - 只有 out：采掘/农业，按设施等级固定产出。
+        - in + out：加工，每级每周期最多 cap 批；实际批次数由可用原料决定，
+          产出随实际批次数折算，而不是按配方无条件给出满额产物。
+        - 只有 in：设施运转需求，原料不足时同样按比例缩减消耗。
+        """
+        in_map = recipe.get("in") or {}
+        out_map = recipe.get("out") or {}
+        processing = bool(in_map and out_map)
+        max_batches = self.colony_recipe_scale(recipe, lv)
+        need = {rid: amt * max_batches for rid, amt in in_map.items()}
         for rid, amt in need.items():
             if c.stock.get(rid, 0.0) < amt:
                 self.colony_import(c, rid, amt - c.stock.get(rid, 0.0))
@@ -14287,19 +18971,55 @@ class Game:
             if have < amt:
                 missing.append(rid)
                 ratio = min(ratio, clamp(have / amt))
-        for rid, amt in need.items():
-            c.stock[rid] = max(0.0, c.stock.get(rid, 0.0) - amt * ratio)
-        stab = getattr(c, "stability", 1.0)
-        eff = self.colony_industry_efficiency(c, fid)
-        for rid, amt in recipe.get("out", {}).items():
-            gain = amt * lv * ratio * c.trait_out(fid, rid) * eff
-            if rid == "food" and fid != "bunker_agri":
-                gain *= self.nuclear_farm_mult()      # 核冬天压低露天农业
-            elif rid == "goods":
-                gain *= self.nuclear_income_mult()
-            gain *= (0.65 + 0.35 * stab)              # 社会不稳定拖累产出
-            c.stock[rid] = min(cap, c.stock.get(rid, 0.0) + gain)
-        return {"ratio": ratio, "missing": missing}
+        batches = max_batches * ratio
+        consumed = {}
+        for rid, amt in in_map.items():
+            use = min(c.stock.get(rid, 0.0), amt * batches)
+            c.stock[rid] = max(0.0, c.stock.get(rid, 0.0) - use)
+            consumed[rid] = consumed.get(rid, 0.0) + use
+        produced = {}
+        if out_map:
+            stab = getattr(c, "stability", 1.0)
+            eff = self.colony_industry_efficiency(c, fid)
+            for rid, amt in out_map.items():
+                gain = amt * batches * c.trait_out(fid, rid) * eff
+                if rid == "food" and fid != "bunker_agri":
+                    gain *= self.nuclear_farm_mult()      # 核冬天压低露天农业
+                elif rid == "goods":
+                    gain *= self.nuclear_income_mult()
+                gain *= (0.65 + 0.35 * stab)              # 社会不稳定拖累产出
+                c.stock[rid] = min(cap, c.stock.get(rid, 0.0) + gain)
+                produced[rid] = produced.get(rid, 0.0) + gain
+        return {"ratio": ratio, "missing": missing, "processing": processing,
+                "batches": batches, "max_batches": max_batches,
+                "consumed": consumed, "produced": produced}
+
+    def colony_merge_recipe_results(self, results):
+        """合并可替代配方（variants）的结算结果，供 UI 显示综合开工率与实产。"""
+        ratios = []
+        missing = []
+        produced = {}
+        consumed = {}
+        batches = 0.0
+        max_batches = 0.0
+        for res in results:
+            r = res.get("ratio", 0.0)
+            ratios.append(r)
+            if r < 0.99:
+                for rid in res.get("missing") or []:
+                    if rid not in missing:
+                        missing.append(rid)
+            batches += float(res.get("batches", 0.0))
+            max_batches += float(res.get("max_batches", 0.0))
+            for rid, amt in (res.get("produced") or {}).items():
+                produced[rid] = produced.get(rid, 0.0) + amt
+            for rid, amt in (res.get("consumed") or {}).items():
+                consumed[rid] = consumed.get(rid, 0.0) + amt
+        return {"ratio": max(ratios) if ratios else 0.0, "missing": missing,
+                "variants": ratios,
+                "processing": any(res.get("processing") for res in results),
+                "batches": batches, "max_batches": max_batches,
+                "produced": produced, "consumed": consumed}
 
     def colony_patrol_fuel_tick(self, c):
         """巡逻舰队按在编舰船数量消耗燃料；燃料不足会拖低战斗战备。"""
@@ -14356,20 +19076,9 @@ class Game:
             variants = recipe.get("variants")
             if variants:
                 # 可替代配方：满足任意一组就能开工；多组同时满足则分别产出对应产物。
-                ratios = []
-                missing = []
-                for var in variants:
-                    res = self.colony_run_recipe(c, fid, lv, var, cap)
-                    ratios.append(res["ratio"])
-                    if res["ratio"] < 0.99:
-                        for rid in res["missing"]:
-                            if rid not in missing:
-                                missing.append(rid)
-                c.production[fid] = {
-                    "ratio": max(ratios) if ratios else 0.0,
-                    "missing": missing,
-                    "variants": ratios,
-                }
+                results = [self.colony_run_recipe(c, fid, lv, var, cap)
+                           for var in variants]
+                c.production[fid] = self.colony_merge_recipe_results(results)
             else:
                 c.production[fid] = self.colony_run_recipe(c, fid, lv, recipe, cap)
         # 口粮与消费品：人口消耗食物、日用品、奢侈品、药物；高核警戒时口粮配给。
@@ -14393,6 +19102,8 @@ class Game:
         c.living_ready = True
         # 巡逻舰队燃料：按在编舰船数量结算，缺油会降低战备。
         self.colony_patrol_fuel_tick(c)
+        # 实验室：消耗补给，把产出存入全殖民地共享的科研数据（MB）。
+        self.colony_laboratory_tick(c)
         gain = int(round(self.colony_income(c)))
         c.last_income = gain
         if gain > 0:
@@ -14410,7 +19121,8 @@ class Game:
             return None
         if c.dev >= len(COLONY_CFG["levels"]):
             return None
-        return int(COLONY_CFG["levels"][c.dev]["cost"] * ECONOMY["colony"])
+        research_cut = 1.0 - self.research_bonus("facility_cost")
+        return int(COLONY_CFG["levels"][c.dev]["cost"] * ECONOMY["colony"] * research_cut)
 
     def colony_development_time(self, c=None):
         c = c or self.colony
@@ -14419,7 +19131,8 @@ class Game:
         cost = self.colony_upgrade_cost(c) or 0
         cfg = COLONY_CONSTRUCTION
         secs = (cfg["base_time"] + cost * cfg["time_per_gold"]) * cfg["upgrade_mult"]
-        return clamp(secs, cfg["min_time"], cfg["max_time"])
+        secs = clamp(secs, cfg["min_time"], cfg["max_time"])
+        return secs * (1.0 - self.research_bonus("construction_time"))
 
     def facility_construction_time(self, fid, c=None):
         c = c or self.colony
@@ -14431,7 +19144,8 @@ class Game:
         secs = cfg["base_time"] + cost * cfg["time_per_gold"]
         if lv > 0:
             secs *= cfg["upgrade_mult"]
-        return clamp(secs, cfg["min_time"], cfg["max_time"])
+        secs = clamp(secs, cfg["min_time"], cfg["max_time"])
+        return secs * (1.0 - self.research_bonus("construction_time"))
 
     def construction_job_label(self, job):
         kind = job.get("kind")
@@ -14595,7 +19309,8 @@ class Game:
         spec = COLONY_CFG["facilities"][fid]
         lv = c.facilities.get(fid, 0)
         return int(spec["cost"] * (COLONY_CFG["facility_growth"] ** lv)
-                   * ECONOMY["colony"] * c.build_cost_mult())
+                   * ECONOMY["colony"] * c.build_cost_mult()
+                   * (1.0 - self.research_bonus("facility_cost")))
 
     def build_facility(self, fid, c=None):
         c = c or self.colony
@@ -15612,9 +20327,15 @@ class Game:
         self.player.bump("damage", mul=d["player_dmg"])
         self.player.rebuild_weapons_from_mounts()
         self.state = "playing"; self.can_continue = True
+        self._run_live = True
         self.save_game(silent=True)
 
     def save_game(self, silent=False):
+        # 只有“已开局 / 已读档 / 已从游戏返回菜单”的真实进度才允许入档。
+        # 否则（尤其是在主菜单直接关窗口 / F1 存档 / 崩溃兜底）会把全新初始世界
+        # 覆盖到玩家的旧存档上，表现为“退出后敌人强度和进度回到开局”。
+        if not getattr(self, "_run_live", False):
+            return False
         if self.state == "menu":
             if not self.can_continue: return False
         elif self.state not in SAVEABLE_STATES:
@@ -15622,6 +20343,10 @@ class Game:
         try:
             data = {"version": SAVE_VERSION, "difficulty": self.option_index,
                     "time": self.time, "kills": self.kills,
+                    "brigade_lost": dict(getattr(self, "brigade_lost", {}) or {}),
+                    "brigade_reserve": dict(getattr(self, "brigade_reserve", {}) or {}),
+                    "brigade_collapse": dict(getattr(self, "brigade_collapse", {}) or {}),
+                    "brigade_regroup": dict(getattr(self, "brigade_regroup", {}) or {}),
                     "next_boss_time": self.next_boss_time,
                     "next_awacs_time": self.next_awacs_time,
                     "next_data_node_time": self.next_data_node_time,
@@ -15633,6 +20358,18 @@ class Game:
                     "production_queue": [dict(o) for o in self.production_queue],
                     "production_speed": self.production_speed,
                     "construction_speed": self.construction_speed,
+                    "research": {
+                        "data": float(self.research_data),
+                        "done": sorted(self.research_done),
+                        "queue": [{"id": e.get("id"),
+                                   "remaining": float(e.get("remaining", 0.0))}
+                                  for e in self.research_queue],
+                        "auto": bool(getattr(self, "research_auto", True)),
+                        "running": bool(getattr(self, "research_running", True)),
+                        "paused": {k: float(v) for k, v in
+                                   getattr(self, "research_paused", {}).items()
+                                   if k in RESEARCH_NODES},
+                    },
                     "enemies": [e.to_dict() for e in self.enemies[:200]],
                     "colonies": [c.to_dict() for c in self.colonies],
                     "sites": [s.to_dict() for s in self.sites],
@@ -15688,6 +20425,31 @@ class Game:
             self.learn["doctrine"] = _doc
         self.option_index = data.get("difficulty", 1)
         self.time = data.get("time", 0.0); self.kills = data.get("kills", 0)
+        self.brigade_lost = {str(k): int(v) for k, v in
+                             (data.get("brigade_lost") or {}).items()}
+        # M1–M5 瞬态（旧存档缺省时恢复初始值）
+        r = data.get("brigade_reserve") or {}
+        if isinstance(r, dict):
+            cfg_r = ENEMY_BRIGADE_NET_CFG["reserve"]
+            self.brigade_reserve = {
+                "pool": float(r.get("pool", cfg_r["initial_pool"])),
+                "pending": [dict(p) for p in (r.get("pending") or [])
+                            if isinstance(p, dict)],
+                "spawned": int(r.get("spawned", 0)),
+            }
+        c = data.get("brigade_collapse") or {}
+        if isinstance(c, dict):
+            self.brigade_collapse = {
+                "armor": str(c.get("armor", "ok")),
+                "air": str(c.get("air", "ok")),
+            }
+        g = data.get("brigade_regroup") or {}
+        if isinstance(g, dict):
+            self.brigade_regroup = {
+                "armor": float(g.get("armor", 0.0)),
+                "air": float(g.get("air", 0.0)),
+            }
+        self._brigade_cache = None
         self.next_boss_time = data.get("next_boss_time", BALANCE["boss_interval"])
         self.next_awacs_time = data.get("next_awacs_time", BALANCE["awacs_first_time"])
         self.next_data_node_time = data.get("next_data_node_time", BALANCE["data_node_first_time"])
@@ -15722,6 +20484,53 @@ class Game:
         except Exception:
             self.production_speed = 1.0
             self.construction_speed = 1.0
+        # ---- 科研（旧存档无该字段时保持 reset_world 的默认值）----
+        try:
+            _res = data.get("research") or {}
+            self.research_data = max(0.0, float(_res.get("data", 0.0) or 0.0))
+            _done = set()
+            for _nid in _res.get("done") or []:
+                if _nid in RESEARCH_NODES:
+                    _done.add(_nid)
+            self.research_done = _done
+            _queue = []
+            _seen = set()
+            for _entry in _res.get("queue") or []:
+                if not isinstance(_entry, dict):
+                    continue
+                _nid = _entry.get("id")
+                _node = RESEARCH_NODES.get(_nid)
+                if _node is None or _nid in _seen or _nid in self.research_done:
+                    continue
+                _remaining = float(_entry.get("remaining", 0.0) or 0.0)
+                if _remaining <= 0.0:
+                    continue
+                _remaining = min(_remaining, float(_node["time"]))
+                _queue.append({"id": _nid, "remaining": _remaining})
+                _seen.add(_nid)
+            self.research_queue = _queue
+            self.research_auto = bool(_res.get("auto", True))
+            self.research_running = bool(_res.get("running", True))
+            _paused = {}
+            for _nid, _rem in (_res.get("paused") or {}).items():
+                if _nid in self.research_done or _nid in _seen:
+                    continue
+                _node = RESEARCH_NODES.get(_nid)
+                if _node is None:
+                    continue
+                try:
+                    _prem = float(_rem)
+                except (TypeError, ValueError):
+                    continue
+                if _prem <= 0.0:
+                    continue
+                _paused[_nid] = min(_prem, float(_node["time"]))
+            self.research_paused = _paused
+            if not self.research_queue:
+                self.research_running = True
+            self.sync_research_effects(force=True)
+        except Exception as ex:
+            print("[load] research", ex)
         # 丢弃 reset_world 默认生成的敌方基地/武库舰，改由存档恢复
         self.enemies = []
         self.enemy_bases = []
@@ -15842,6 +20651,7 @@ class Game:
             self.threat["level"] = max(0, min(THREAT_CFG["level_cap"],
                                               int(self.threat.get("level", 0))))
         self.state = "playing"; self.paused = False; self.can_continue = True
+        self._run_live = True
         return True
 
     # ========================================================
@@ -15875,6 +20685,8 @@ class Game:
         if self.state == "refit": return self._handle_refit_event(event)
         if self.state == "colony": return self._handle_colony_event(event)
         if self.state == "network": return self._handle_network_event(event)
+        if self.state == "salvage": return self._handle_salvage_event(event)
+        if self.state == "research": return self._handle_research_event(event)
         return self._handle_game_event(event)
 
     def _handle_menu_event(self, event):
@@ -16101,6 +20913,8 @@ class Game:
                 self.open_refit(); return True
             if event.key == pygame.K_c and self.state == "playing":
                 self.open_colony(); return True
+            if event.key == pygame.K_k and self.state == "playing":
+                self.open_research(); return True
             if event.key == NUKE_CFG["hotkey"] and self.state == "playing":
                 if self.nuke_menu:
                     self.close_nuke_panel()
@@ -16118,35 +20932,8 @@ class Game:
                 self.open_inventory(); return True
             if event.key == pygame.K_t and self.state == "playing":
                 self.launch_lpc(); return True
-            if event.key == pygame.K_q and self.state == "playing":
-                if self.activate_skill("dash"):
-                    self.toast = t("toast_skill", name=SKILL_CFG["dash"]["name"])
-                    self.toast_timer = 1.2
-                return True
-            if event.key == pygame.K_f and self.state == "playing":
-                if self.activate_skill("burst"):
-                    self.toast = t("toast_skill", name=SKILL_CFG["burst"]["name"])
-                    self.toast_timer = 1.2
-                return True
-            if event.key == pygame.K_x and self.state == "playing":
-                if self.activate_skill("emp"):
-                    self.toast = t("toast_skill", name=SKILL_CFG["emp"]["name"])
-                    self.toast_timer = 1.2
-                return True
-            if event.key == pygame.K_v and self.state == "playing":
-                if self.activate_skill("slow"):
-                    self.toast = t("toast_skill", name=SKILL_CFG["slow"]["name"])
-                    self.toast_timer = 1.2
-                return True
-            if event.key == pygame.K_n and self.state == "playing":
-                if self.activate_skill("summon"):
-                    self.toast = t("toast_skill", name=SKILL_CFG["summon"]["name"])
-                    self.toast_timer = 1.2
-                return True
-            if event.key == pygame.K_b and self.state == "playing":
-                self.try_board(); return True
-            if event.key == pygame.K_z and self.state == "playing":
-                self.set_summon_target(); return True
+            if event.key == KEYS["supply"] and self.state == "playing":
+                self.use_supply(); return True
             if event.key == KEYS["flare"] and self.state == "playing":
                 self.fire_flare(); return True
             if self.state in ("playing", "dead"):
@@ -16402,6 +21189,17 @@ class Game:
         self.colony_build_rect = pygame.Rect(0, 0, 0, 0)
         self.colony_found_rect = pygame.Rect(0, 0, 0, 0)
         self.colony_manage_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_cargo_btn_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_cargo = {"tab": "all", "sort": "category",
+                             "scroll": {"colony": 0, "player": 0}}
+        self.colony_cargo_sel = None
+        self.colony_cargo_drag = None
+        self.colony_cargo_rects = []
+        self.colony_cargo_tab_rects = []
+        self.colony_cargo_action_rects = []
+        self.colony_cargo_sort_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_cargo_grids = {}
+        self.colony_cargo_scroll_max = {"colony": 0, "player": 0}
         self.colony_list_scroll = 0
         self.colony_site_scroll = 0
         self.colony_list_scroll_max = 0
@@ -16544,6 +21342,9 @@ class Game:
                 return True
             return True
 
+        if self.colony_view == "cargo":
+            return self._handle_colony_cargo_event(event)
+
         if event.type == pygame.MOUSEWHEEL:
             wy = int(getattr(event, "y", 0) or 0)
             if wy:
@@ -16586,6 +21387,8 @@ class Game:
             if event.key == pygame.K_ESCAPE:
                 self.colony_view = "list"
                 self.colony_menu = None
+            elif event.key == pygame.K_b:
+                self.open_colony_cargo()
             elif event.key in (pygame.K_UP, pygame.K_w):
                 fids = list(COLONY_CFG["facilities"].keys())
                 if self.colony_sel not in fids:
@@ -16634,6 +21437,8 @@ class Game:
                 return True
             if self.colony_back_rect.collidepoint(event.pos):
                 self.colony_view = "list"; return True
+            if getattr(self, "colony_cargo_btn_rect", pygame.Rect(0, 0, 0, 0)).collidepoint(event.pos):
+                self.open_colony_cargo(); return True
             if self.colony_dev_rect.collidepoint(event.pos):
                 self.upgrade_colony(self._colony_sel_object()); return True
             if self.colony_build_rect.collidepoint(event.pos):
@@ -16670,13 +21475,404 @@ class Game:
             return True
         return True
 
-    DB_TABS = [("UNIT", "单位"), ("WPN", "武器"), ("HM", "船插"),
-               ("LPC", "战机"), ("FACILITY", "设施"), ("EVENT", "事件"),
-               ("LORE", "世界观"), ("FILE", "文件")]
-    # 档案显示编号前缀（内部 key 仍用 eid，展示层改成 ENEMY-003 这类编号）
-    ARCHIVE_PREFIX = {"UNIT": "ENEMY", "WPN": "WEAPON", "HM": "HULLMOD",
-                      "LPC": "FIGHTER", "FACILITY": "FACILITY",
-                      "EVENT": "EVENT", "LORE": "LORE", "FILE": "LORE"}
+    # ============================================================
+    #  殖民地背包：殖民地资源 / 玩家背包 双向搬运与界面
+    # ============================================================
+    CARGO_TABS = [("all", "全部 [1]"), ("resource", "资源 [2]"),
+                  ("weapon", "战机 & 武器 [3]"), ("other", "其它 [4]")]
+    CARGO_SORTS = [("category", "类别"), ("name", "名称"),
+                   ("count", "数量"), ("value", "价值")]
+    CARGO_KIND_ORDER = {"resource": 0, "weapon": 1, "lpc": 1,
+                        "core": 2, "item": 3, "nuke": 4}
+    CARGO_COLS = 10
+    CARGO_ROWS = 3
+    CARGO_CELL = 64
+    CARGO_GAP = 6
+
+    def _cargo_sort_entries(self, entries, sort):
+        out = list(entries)
+        if sort == "name":
+            out.sort(key=lambda e: (str(e.get("name", "")), e.get("uid", "")))
+        elif sort == "count":
+            out.sort(key=lambda e: (-int(e.get("count", 0)), e.get("uid", "")))
+        elif sort == "value":
+            out.sort(key=lambda e: (-(int(e.get("count", 0))
+                                      * float(e.get("price", 0))),
+                                    e.get("uid", "")))
+        else:
+            out.sort(key=lambda e: (self.CARGO_KIND_ORDER.get(e.get("kind"), 9),
+                                    str(e.get("name", "")), e.get("uid", "")))
+        return out
+
+    def colony_cargo_entries(self, side, c, tab=None, sort=None):
+        """返回某侧背包的展示项。殖民地侧只有资源；玩家侧汇总全部携带物。"""
+        if c is None:
+            return []
+        info = getattr(self, "colony_cargo", {}) or {}
+        tab = tab or info.get("tab", "all")
+        sort = sort or info.get("sort", "category")
+        if side == "colony":
+            if tab not in ("all", "resource"):
+                return []
+            entries = []
+            for rid in COLONY_RES_ORDER:
+                n = int(c.stock.get(rid, 0.0))
+                if n > 0:
+                    entries.append(self._inv_resource_entry(rid, n))
+            return self._cargo_sort_entries(entries, sort)
+        entries = self.inv_stacks("all", "category")
+        if tab == "resource":
+            entries = [e for e in entries if e.get("kind") == "resource"]
+        elif tab == "weapon":
+            entries = [e for e in entries if e.get("kind") in ("weapon", "lpc")]
+        elif tab == "other":
+            entries = [e for e in entries
+                       if e.get("kind") in ("core", "item", "nuke")]
+        return self._cargo_sort_entries(entries, sort)
+
+    def _colony_cargo_find(self, side, uid, c):
+        for entry in self.colony_cargo_entries(side, c):
+            if entry.get("uid") == uid:
+                return entry
+        return None
+
+    def _colony_cargo_validate_selection(self, c):
+        sel = getattr(self, "colony_cargo_sel", None)
+        if not sel:
+            return None
+        side, uid = sel
+        entry = self._colony_cargo_find(side, uid, c)
+        if entry is not None:
+            return side, entry
+        if str(uid).startswith("resource:"):
+            other = "colony" if side == "player" else "player"
+            entry = self._colony_cargo_find(other, uid, c)
+            if entry is not None:
+                self.colony_cargo_sel = (other, uid)
+                return other, entry
+        self.colony_cargo_sel = None
+        return None
+
+    def colony_cargo_transfer(self, side, rid, amount=None, c=None):
+        """把资源从 side 侧搬到另一侧。side="player" 表示存入殖民地。
+
+        amount=None 表示全部可搬运数量（存入受殖民地每种上限约束）。
+        返回实际搬运的整数单位数。
+        """
+        if rid not in COLONY_RES_CFG:
+            return 0
+        c = c or self._colony_sel_object()
+        if c is None:
+            return 0
+        cargo = self.player.resource_cargo
+        cap = float(COLONY_CFG["stock_cap"])
+        if side == "player":
+            have = int(cargo.get(rid, 0))
+            room = int(max(0.0, cap - float(c.stock.get(rid, 0.0))))
+            n = have if amount is None else min(have, max(0, int(amount)))
+            n = min(n, room)
+            if n <= 0:
+                return 0
+            left = have - n
+            if left > 0:
+                cargo[rid] = left
+            else:
+                cargo.pop(rid, None)
+            c.stock[rid] = float(c.stock.get(rid, 0.0)) + n
+            return n
+        have = int(float(c.stock.get(rid, 0.0)))
+        if amount is None:
+            n = have
+        else:
+            n = min(have, max(0, int(amount)))
+        if n <= 0:
+            return 0
+        c.stock[rid] = max(0.0, float(c.stock.get(rid, 0.0)) - n)
+        cargo[rid] = int(cargo.get(rid, 0)) + n
+        return n
+
+    def _inv_deposit_resource_all(self, rid):
+        if rid not in COLONY_RES_CFG:
+            return False
+        near = self.nearest_colony(self.player.pos)
+        if near is None:
+            self.toast = "// 没有可用的殖民地，无法存入资源"
+            self.toast_timer = 2.0
+            self.play_ui("UI/ui_static01.ogg", 0.6, 0.1)
+            return False
+        moved = self.colony_cargo_transfer("player", rid, None, near)
+        name = COLONY_RES_CFG[rid]["name"]
+        if moved > 0:
+            self.toast = f"// 已将 {name} ×{moved} 存入 {near.name} 的背包"
+        else:
+            self.toast = f"// {near.name} 的 {name} 已达上限或玩家背包没有该类资源"
+        self.toast_timer = 2.0
+        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.1)
+        return moved > 0
+
+    def open_colony_cargo(self, focus_rid=None, c=None):
+        if c is None:
+            if self.state == "colony":
+                c = self._colony_sel_object()
+            else:
+                c = self.nearest_colony(self.player.pos)
+        if c is None:
+            self.toast = "// 没有可用的殖民地背包"
+            self.toast_timer = 2.0
+            self.play_ui("UI/ui_static01.ogg", 0.6, 0.1)
+            return False
+        if self.state != "colony":
+            self._colony_back = self.state
+            self.state = "colony"
+        self.colony_detail_uid = c.uid
+        self.colony_view = "cargo"
+        self.colony_menu = None
+        tab = "resource" if focus_rid in COLONY_RES_CFG else "all"
+        self.colony_cargo = {"tab": tab, "sort": "category",
+                             "scroll": {"colony": 0, "player": 0}}
+        self.colony_cargo_sel = None
+        self.colony_cargo_drag = None
+        self.colony_cargo_rects = []
+        self.colony_cargo_tab_rects = []
+        self.colony_cargo_action_rects = []
+        self.colony_cargo_sort_rect = pygame.Rect(0, 0, 0, 0)
+        self.colony_cargo_grids = {}
+        self.colony_cargo_scroll_max = {"colony": 0, "player": 0}
+        if focus_rid in COLONY_RES_CFG:
+            uid = "resource:" + focus_rid
+            if self._colony_cargo_find("player", uid, c) is not None:
+                self.colony_cargo_sel = ("player", uid)
+            elif self._colony_cargo_find("colony", uid, c) is not None:
+                self.colony_cargo_sel = ("colony", uid)
+        self.play_ui("UI/ui_command_select_command_ui_icon.ogg", 0.7, 0.1)
+        return True
+
+    def _colony_cargo_back(self):
+        self.colony_view = "detail"
+        self.colony_cargo_drag = None
+        self.colony_cargo_sel = None
+        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.06)
+
+    def _colony_cargo_set_tab(self, index):
+        tabs = self.CARGO_TABS
+        if not (0 <= index < len(tabs)):
+            return
+        new_tab = tabs[index][0]
+        if self.colony_cargo.get("tab") == new_tab:
+            return
+        self.colony_cargo["tab"] = new_tab
+        self.colony_cargo["scroll"] = {"colony": 0, "player": 0}
+        self.colony_cargo_sel = None
+        self.colony_cargo_drag = None
+        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.06)
+
+    def _colony_cargo_cycle_sort(self):
+        sorts = self.CARGO_SORTS
+        cur = self.colony_cargo.get("sort", "category")
+        ids = [s[0] for s in sorts]
+        nxt = ids[(ids.index(cur) + 1) % len(ids)] if cur in ids else ids[0]
+        self.colony_cargo["sort"] = nxt
+        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.06)
+
+    def _colony_cargo_transfer_ui(self, side, rid, amount, c):
+        moved = self.colony_cargo_transfer(side, rid, amount, c)
+        name = COLONY_RES_CFG[rid]["name"]
+        if moved > 0:
+            if side == "player":
+                self.toast = f"// 已存入 {name} ×{moved}"
+            else:
+                self.toast = f"// 已取出 {name} ×{moved}"
+        else:
+            if side == "player":
+                self.toast = f"// 殖民地背包的 {name} 已达上限，或没有可存入数量"
+            else:
+                self.toast = f"// 玩家背包中没有可取的 {name}"
+        self.toast_timer = 2.0
+        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.08)
+        self._colony_cargo_validate_selection(c)
+        return moved
+
+    def _colony_cargo_run_action(self, action, c):
+        sel = self._colony_cargo_validate_selection(c)
+        if sel is None or sel[1].get("kind") != "resource":
+            self.play_ui("UI/ui_static01.ogg", 0.6, 0.1)
+            self.toast = "// 殖民地背包目前只存放资源，请选择资源后再转移"
+            self.toast_timer = 2.0
+            return
+        side, entry = sel
+        rid = entry["id"]
+        if action in ("deposit1", "deposit_all"):
+            if side != "player":
+                self.toast = "// 请先选择玩家背包中的资源"
+                self.toast_timer = 2.0
+                return
+            self._colony_cargo_transfer_ui(
+                "player", rid, 1 if action == "deposit1" else None, c)
+        elif action in ("withdraw1", "withdraw_all"):
+            if side != "colony":
+                self.toast = "// 请先选择殖民地背包中的资源"
+                self.toast_timer = 2.0
+                return
+            self._colony_cargo_transfer_ui(
+                "colony", rid, 1 if action == "withdraw1" else None, c)
+
+    def _handle_colony_cargo_event(self, event):
+        c = self._colony_sel_object()
+        if c is None:
+            self.colony_view = "list"
+            return True
+        info = self.colony_cargo
+
+        if event.type == pygame.KEYDOWN:
+            key = event.key
+            if key == pygame.K_c:
+                self.close_colony()
+                return True
+            if key in (pygame.K_ESCAPE, pygame.K_b):
+                self._colony_cargo_back()
+                return True
+            if key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4):
+                self._colony_cargo_set_tab(key - pygame.K_1)
+                return True
+            if key == pygame.K_f:
+                self._colony_cargo_cycle_sort()
+                return True
+            if key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_s,
+                       pygame.K_d, pygame.K_w, pygame.K_a):
+                sel = self._colony_cargo_validate_selection(c)
+                if sel is None or sel[1].get("kind") != "resource":
+                    self.play_ui("UI/ui_static01.ogg", 0.5, 0.1)
+                    return True
+                side, entry = sel
+                rid = entry["id"]
+                if key in (pygame.K_RETURN, pygame.K_SPACE):
+                    self._colony_cargo_transfer_ui(side, rid, None, c)
+                elif key == pygame.K_s:
+                    if side == "player":
+                        self._colony_cargo_transfer_ui("player", rid, 1, c)
+                    else:
+                        self.toast = "// 请选择玩家背包中的资源后再按 S"
+                        self.toast_timer = 1.6
+                elif key == pygame.K_d:
+                    if side == "player":
+                        self._colony_cargo_transfer_ui("player", rid, None, c)
+                    else:
+                        self.toast = "// 请选择玩家背包中的资源后再按 D"
+                        self.toast_timer = 1.6
+                elif key == pygame.K_w:
+                    if side == "colony":
+                        self._colony_cargo_transfer_ui("colony", rid, 1, c)
+                    else:
+                        self.toast = "// 请选择殖民地背包中的资源后再按 W"
+                        self.toast_timer = 1.6
+                elif key == pygame.K_a:
+                    if side == "colony":
+                        self._colony_cargo_transfer_ui("colony", rid, None, c)
+                    else:
+                        self.toast = "// 请选择殖民地背包中的资源后再按 A"
+                        self.toast_timer = 1.6
+                return True
+            return True
+
+        if event.type == pygame.MOUSEWHEEL:
+            wy = int(getattr(event, "y", 0) or 0)
+            if wy:
+                mx, my = pygame.mouse.get_pos()
+                for side, rect in getattr(self, "colony_cargo_grids", {}).items():
+                    if rect.collidepoint((mx, my)):
+                        cur = int(info.get("scroll", {}).get(side, 0))
+                        mxv = int(getattr(self, "colony_cargo_scroll_max",
+                                          {}).get(side, 0))
+                        info.setdefault("scroll", {})[side] = max(
+                            0, min(mxv, cur - wy))
+                        break
+            return True
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self.colony_close_rect.collidepoint(event.pos):
+                self.close_colony()
+                return True
+            if self.colony_back_rect.collidepoint(event.pos):
+                self._colony_cargo_back()
+                return True
+            for idx, rect in enumerate(getattr(self, "colony_cargo_tab_rects", [])):
+                if rect.collidepoint(event.pos):
+                    self._colony_cargo_set_tab(idx)
+                    return True
+            if getattr(self, "colony_cargo_sort_rect",
+                       pygame.Rect(0, 0, 0, 0)).collidepoint(event.pos):
+                self._colony_cargo_cycle_sort()
+                return True
+            for action, rect, enabled in getattr(self, "colony_cargo_action_rects", []):
+                if rect.collidepoint(event.pos):
+                    if enabled:
+                        self._colony_cargo_run_action(action, c)
+                    else:
+                        self.play_ui("UI/ui_static01.ogg", 0.5, 0.1)
+                    return True
+            self.colony_cargo_drag = None
+            for side, uid, rect in getattr(self, "colony_cargo_rects", []):
+                if rect.collidepoint(event.pos):
+                    self.colony_cargo_sel = (side, uid)
+                    entry = self._colony_cargo_find(side, uid, c)
+                    if entry is not None and entry.get("kind") == "resource":
+                        self.colony_cargo_drag = {
+                            "side": side, "uid": uid,
+                            "start": event.pos, "pos": event.pos,
+                            "active": False}
+                    self.play_ui("UI/ui_command_select_command_ui_icon.ogg",
+                                 0.5, 0.05)
+                    return True
+            return True
+
+        if event.type == pygame.MOUSEMOTION:
+            drag = self.colony_cargo_drag
+            if drag is not None:
+                drag["pos"] = event.pos
+                buttons = getattr(event, "buttons", (0, 0, 0))
+                if buttons and buttons[0]:
+                    dx = event.pos[0] - drag["start"][0]
+                    dy = event.pos[1] - drag["start"][1]
+                    if abs(dx) + abs(dy) > 8:
+                        drag["active"] = True
+            return True
+
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            drag = self.colony_cargo_drag
+            self.colony_cargo_drag = None
+            if drag and drag.get("active"):
+                src = drag.get("side")
+                dst = "colony" if src == "player" else "player"
+                rect = getattr(self, "colony_cargo_grids", {}).get(dst)
+                if rect is not None and rect.collidepoint(event.pos):
+                    uid = drag.get("uid", "")
+                    if str(uid).startswith("resource:"):
+                        self._colony_cargo_transfer_ui(
+                            src, uid.split(":", 1)[1], None, c)
+                    else:
+                        self.play_ui("UI/ui_static01.ogg", 0.5, 0.1)
+            return True
+        return True
+
+    # ============================================================
+    #  数据资源管理器：真实映射 resource/data 的文件结构
+    #  （Windows 资源管理器布局：目录树 / 文件列表 / 内容预览）
+    # ============================================================
+    EXPLORER_ROOT_LABEL = "resource\\data"
+    EXPLORER_MAX_PREVIEW_BYTES = 256 * 1024
+    EXPLORER_TEXT_EXTS = (".txt", ".md", ".markdown", ".json", ".py", ".csv",
+                          ".log", ".ini", ".cfg", ".xml", ".yaml", ".yml", ".toml")
+    EXPLORER_TYPE_NAMES = {".txt": "文本", ".md": "Markdown", ".markdown": "Markdown",
+                           ".json": "JSON", ".py": "Python", ".csv": "CSV",
+                           ".log": "日志", ".ini": "配置", ".cfg": "配置",
+                           ".xml": "XML", ".yaml": "YAML", ".yml": "YAML",
+                           ".toml": "TOML"}
+    _EXPLORER_INLINE_RE = re.compile(
+        r"(\*\*.+?\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|\*[^*]+\*)")
+    _EXPLORER_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+    _EXPLORER_RULE_RE = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
+    _EXPLORER_BULLET_RE = re.compile(r"^\s*[-*+]\s+(.*)$")
+    _EXPLORER_ORDERED_RE = re.compile(r"^\s*(\d+)[.)]\s+(.*)$")
 
     def ui_settings_path(self):
         return os.path.join(os.path.dirname(os.path.abspath(__file__)), UI_SETTINGS_FILE)
@@ -16784,18 +21980,6 @@ class Game:
             raw = raw.split("---", 1)[1]
         return [ln.rstrip() for ln in raw.strip().splitlines()]
 
-    def _append_lore(self, lines, eid):
-        """把 lore_desc.json 的段落接到详情页末尾（复用武器描述的换配色逻辑）。"""
-        paras = lore_desc(eid)
-        if not paras:
-            return lines
-        lines.append("")
-        self._db_desc_from = len(lines)      # 从这里开始是风味描述
-        for para in paras:
-            lines.append(para)
-            lines.append("")
-        return lines
-
     def archive_entries(self):
         out = {"UNIT": [], "WPN": [], "HM": [], "LPC": [], "FACILITY": [],
                "EVENT": [], "LORE": [], "FILE": []}
@@ -16843,51 +22027,6 @@ class Game:
             pass
         return key
 
-    def archive_code(self, tab, idx):
-        """展示层编号：ENEMY-003 / WEAPON-012 …；索引 1 起，解锁与否都显示。"""
-        pref = self.ARCHIVE_PREFIX.get(tab, tab)
-        return "%s-%03d" % (pref, idx + 1)
-
-    def archive_related(self, tab, key):
-        """关联档案：事件 ↔ 单位。返回 [(tab, key), ...]。"""
-        rels = []
-        if tab == "EVENT":
-            ev = next((e for e in EVENT_ARCHIVE if e["key"] == key), None)
-            if ev and ev.get("unit") and ev["unit"] in UNIT_CFG:
-                rels.append(("UNIT", ev["unit"]))
-        elif tab == "UNIT":
-            for ev in EVENT_ARCHIVE:
-                if ev.get("unit") == key:
-                    rels.append(("EVENT", ev["key"]))
-        return rels
-
-    def db_cur_eid(self):
-        entries = self.db_cur_entries()
-        if not entries:
-            return None
-        self.db_sel = max(0, min(self.db_sel, len(entries) - 1))
-        return entries[self.db_sel]
-
-    def db_related_jumps(self):
-        """当前详情条目可跳转的关联项：[(tab_index, sel_index, label, eid), ...]"""
-        cur = self.db_cur_eid()
-        if cur is None:
-            return []
-        tab, key = self.DB_TABS[self.db_tab][0], cur[2]
-        out = []
-        all_entries = self.archive_entries()
-        for rtab, rkey in self.archive_related(tab, key):
-            idx = next((i for i, (_, _, k) in enumerate(all_entries.get(rtab, []))
-                        if k == rkey), None)
-            if idx is None:
-                continue
-            ti = next((i for i, (tid, _) in enumerate(self.DB_TABS) if tid == rtab), None)
-            if ti is None:
-                continue
-            label = all_entries[rtab][idx][1]
-            out.append((ti, idx, label, all_entries[rtab][idx][0]))
-        return out
-
     def unlock_archive(self, tab, key):
         eid = f"{tab}-{key}"
         if eid in self.archive["unlocked"]:
@@ -16904,505 +22043,1673 @@ class Game:
         except Exception:
             pass
 
+    # ---- 资源管理器：文件系统访问 ----
+    def explorer_root_dir(self):
+        return os.path.normpath(os.path.join(RESOURCE_DIR, "data"))
+
+    def explorer_rel_abs(self, rel):
+        rel = (rel or "").replace("\\", "/").strip("/")
+        root = self.explorer_root_dir()
+        if not rel:
+            return root
+        path = os.path.normpath(os.path.join(root, *rel.split("/")))
+        try:
+            if os.path.commonpath([os.path.abspath(path), os.path.abspath(root)]) != os.path.abspath(root):
+                return root
+        except Exception:
+            return root
+        return path
+
+    def explorer_display_path(self, rel=None):
+        rel = self.explorer_cwd if rel is None else rel
+        out = self.EXPLORER_ROOT_LABEL
+        rel = (rel or "").replace("\\", "/").strip("/")
+        if rel:
+            out += "\\" + rel.replace("/", "\\")
+        return out
+
+    def explorer_scan_dirs(self):
+        root = self.explorer_root_dir()
+        out = [("", 0, self.EXPLORER_ROOT_LABEL)]
+
+        def walk(abs_dir, rel, depth):
+            if depth > 8 or len(out) > 600:
+                return
+            try:
+                with os.scandir(abs_dir) as it:
+                    entries = sorted(it, key=lambda e: e.name.lower())
+            except Exception:
+                return
+            for e in entries:
+                try:
+                    is_dir = e.is_dir(follow_symlinks=False)
+                except OSError:
+                    continue
+                if not is_dir:
+                    continue
+                r = (rel + "/" + e.name) if rel else e.name
+                out.append((r, depth + 1, e.name))
+                walk(e.path, r, depth + 1)
+
+        walk(root, "", 0)
+        return out
+
+    def explorer_load_dir(self, rel):
+        rel = (rel or "").replace("\\", "/").strip("/")
+        abs_dir = self.explorer_rel_abs(rel)
+        items = []
+        try:
+            with os.scandir(abs_dir) as it:
+                entries = list(it)
+        except Exception:
+            return items
+        for e in entries:
+            try:
+                is_dir = e.is_dir(follow_symlinks=False)
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            r = (rel + "/" + e.name) if rel else e.name
+            items.append({"name": e.name, "rel": r, "abs": e.path,
+                          "is_dir": is_dir,
+                          "size": 0 if is_dir else int(st.st_size),
+                          "mtime": st.st_mtime,
+                          "ext": "" if is_dir else os.path.splitext(e.name)[1].lower()})
+        items.sort(key=lambda d: (not d["is_dir"], d["name"].lower()))
+        return items
+
+    def explorer_selected_item(self):
+        items = getattr(self, "explorer_items", [])
+        if not items:
+            return None
+        self.explorer_sel = max(0, min(self.explorer_sel, len(items) - 1))
+        return items[self.explorer_sel]
+
+    def explorer_format_size(self, n):
+        n = int(n)
+        if n < 1024:
+            return f"{n} B"
+        if n < 1024 * 1024:
+            return f"{n / 1024:.1f} KB"
+        if n < 1024 * 1024 * 1024:
+            return f"{n / (1024 * 1024):.1f} MB"
+        return f"{n / (1024 * 1024 * 1024):.2f} GB"
+
+    def explorer_type_label(self, item):
+        if item["is_dir"]:
+            return "文件夹"
+        ext = item.get("ext", "")
+        if ext in self.EXPLORER_TYPE_NAMES:
+            return self.EXPLORER_TYPE_NAMES[ext]
+        return (ext[1:].upper() + " 文件") if ext else "文件"
+
+    def explorer_init(self):
+        self.explorer_cwd = ""
+        self.explorer_tree = []
+        self.explorer_items = []
+        self.explorer_sel = 0
+        self.explorer_scroll = 0
+        self.explorer_tree_scroll = 0
+        self.explorer_tree_sel = 0
+        self.explorer_focus = "list"
+        self.explorer_history = []
+        self.explorer_back_rect = pygame.Rect(0, 0, 0, 0)
+        self.explorer_up_rect = pygame.Rect(0, 0, 0, 0)
+        self.explorer_refresh_rect = pygame.Rect(0, 0, 0, 0)
+        self.explorer_close_rect = pygame.Rect(0, 0, 0, 0)
+        self.explorer_row_rects = []
+        self.explorer_tree_rects = []
+        self.explorer_crumb_rects = []
+        self.explorer_tree_rect = pygame.Rect(0, 0, 0, 0)
+        self.explorer_list_rect = pygame.Rect(0, 0, 0, 0)
+        self.explorer_prev_rect = pygame.Rect(0, 0, 0, 0)
+        self.explorer_prev_scroll = 0
+        self.explorer_prev_max_scroll = 0
+        self._explorer_preview_cache = None
+        self._explorer_preview_key = None
+        self._explorer_layout_cache = None
+        self._explorer_last_click = (-1, 0.0)
+        self.explorer_refresh(keep=False)
+
+    def explorer_refresh(self, keep=True):
+        old_name = None
+        if keep:
+            cur = self.explorer_selected_item()
+            if cur is not None:
+                old_name = cur["name"]
+        self.explorer_tree = self.explorer_scan_dirs()
+        if self.explorer_cwd and not os.path.isdir(self.explorer_rel_abs(self.explorer_cwd)):
+            self.explorer_cwd = ""
+        self.explorer_items = self.explorer_load_dir(self.explorer_cwd)
+        self.explorer_sel = 0
+        if keep and old_name:
+            for i, it in enumerate(self.explorer_items):
+                if it["name"] == old_name:
+                    self.explorer_sel = i
+                    break
+        if self.explorer_items:
+            self.explorer_sel = max(0, min(self.explorer_sel, len(self.explorer_items) - 1))
+        else:
+            self.explorer_sel = 0
+        self.explorer_scroll = 0
+        self.explorer_tree_scroll = 0
+        self.explorer_tree_sel = next(
+            (i for i, t in enumerate(self.explorer_tree) if t[0] == self.explorer_cwd), 0)
+        self._explorer_preview_cache = None
+        self._explorer_preview_key = None
+        self._explorer_layout_cache = None
+        self.explorer_prev_scroll = 0
+        self.explorer_prev_max_scroll = 0
+        self._explorer_last_click = (-1, 0.0)
+
+    def explorer_navigate(self, rel, push=True):
+        rel = (rel or "").replace("\\", "/").strip("/")
+        if not os.path.isdir(self.explorer_rel_abs(rel)):
+            self.toast = "// 目录不存在"; self.toast_timer = 1.2
+            return False
+        if push and rel != self.explorer_cwd:
+            self.explorer_history.append(self.explorer_cwd)
+            if len(self.explorer_history) > 40:
+                del self.explorer_history[0]
+        self.explorer_cwd = rel
+        self.explorer_focus = "list"
+        self.explorer_refresh(keep=False)
+        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.05)
+        return True
+
+    def explorer_go_back(self):
+        if not self.explorer_history:
+            return
+        self.explorer_cwd = self.explorer_history.pop()
+        self.explorer_focus = "list"
+        self.explorer_refresh(keep=False)
+        self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.05)
+
+    def explorer_go_up(self):
+        if not self.explorer_cwd:
+            return
+        parent = self.explorer_cwd.rsplit("/", 1)[0] if "/" in self.explorer_cwd else ""
+        self.explorer_navigate(parent)
+
+    def explorer_preview_changed(self):
+        self.explorer_prev_scroll = 0
+        self._explorer_preview_key = None
+        self._explorer_layout_cache = None
+
+    def explorer_activate_item(self, item=None):
+        if item is None:
+            item = self.explorer_selected_item()
+        if item is None:
+            return
+        if item["is_dir"]:
+            self.explorer_navigate(item["rel"])
+        else:
+            self.explorer_focus = "preview"
+            self.explorer_prev_scroll = 0
+            self.play_ui("UI/ui_button_pressed.ogg", 0.7, 0.05)
+
+    # ---- 资源管理器：内容读取与 Markdown / JSON 预览 ----
+    def explorer_read_text(self, path):
+        try:
+            with open(path, "rb") as f:
+                raw = f.read(self.EXPLORER_MAX_PREVIEW_BYTES + 1)
+        except Exception as e:
+            return None, False, str(e)
+        truncated = len(raw) > self.EXPLORER_MAX_PREVIEW_BYTES
+        if truncated:
+            raw = raw[:self.EXPLORER_MAX_PREVIEW_BYTES]
+        if b"\x00" in raw[:8192]:
+            return None, truncated, "binary"
+        for enc in ("utf-8-sig", "utf-8", "gbk", "latin-1"):
+            try:
+                return raw.decode(enc), truncated, ""
+            except Exception:
+                continue
+        return raw.decode("utf-8", errors="replace"), truncated, ""
+
+    def explorer_parse_header(self, text):
+        """解析 TITLE:/CODE:/CATEGORY: 头部与 '---' 分隔线，返回 (meta, body)。"""
+        lines = text.splitlines()
+        meta = {}
+        body_start = 0
+        for i, ln in enumerate(lines[:16]):
+            if ln.strip() == "---":
+                head = [h for h in lines[:i] if h.strip()]
+                if head and all(":" in h for h in head):
+                    for h in head:
+                        k, v = h.split(":", 1)
+                        meta[k.strip().upper()] = v.strip()
+                    body_start = i + 1
+                break
+        return meta, "\n".join(lines[body_start:])
+
+    def explorer_inline_runs(self, text):
+        """Markdown 行内格式：**粗体**、*斜体*、`代码`、[链接](url)。"""
+        runs = []
+        pos = 0
+        for m in self._EXPLORER_INLINE_RE.finditer(text):
+            if m.start() > pos:
+                runs.append((text[pos:m.start()], "normal"))
+            tok = m.group(1)
+            if tok.startswith("**"):
+                runs.append((tok[2:-2], "bold"))
+            elif tok.startswith("`"):
+                runs.append((tok[1:-1], "code"))
+            elif tok.startswith("["):
+                lm = re.match(r"\[([^\]]+)\]\(([^)]+)\)", tok)
+                runs.append((lm.group(1) if lm else tok, "link"))
+            elif tok.startswith("*"):
+                runs.append((tok[1:-1], "italic"))
+            pos = m.end()
+        if pos < len(text):
+            runs.append((text[pos:], "normal"))
+        if not runs:
+            runs = [("", "normal")]
+        return runs
+
+    def explorer_markdown_blocks(self, body):
+        """把 Markdown 正文解析为预览块：(kind, text)。"""
+        blocks = []
+        lines = body.splitlines()
+        i = 0
+        in_code = False
+        code_lines = []
+
+        def flush_code():
+            for cl in code_lines:
+                blocks.append(("code", cl))
+            code_lines.clear()
+
+        while i < len(lines):
+            raw = lines[i]
+            if raw.strip().startswith("```"):
+                if in_code:
+                    flush_code(); in_code = False
+                else:
+                    in_code = True
+                i += 1
+                continue
+            if in_code:
+                code_lines.append(raw.rstrip())
+                i += 1
+                continue
+            s = raw.strip()
+            if not s:
+                blocks.append(("blank", ""))
+                i += 1
+                continue
+            if self._EXPLORER_RULE_RE.match(raw):
+                blocks.append(("hr", ""))
+                i += 1
+                continue
+            m = self._EXPLORER_HEADING_RE.match(raw)
+            if m:
+                level = min(3, len(m.group(1)))
+                blocks.append((f"h{level}", m.group(2).strip()))
+                i += 1
+                continue
+            if s.startswith(">"):
+                qs = []
+                while i < len(lines) and lines[i].strip().startswith(">"):
+                    q = lines[i].strip()[1:].strip()
+                    if q:
+                        qs.append(q)
+                    i += 1
+                blocks.append(("quote", " ".join(qs)))
+                continue
+            m = self._EXPLORER_BULLET_RE.match(raw)
+            if m:
+                blocks.append(("li", m.group(1).strip()))
+                i += 1
+                continue
+            m = self._EXPLORER_ORDERED_RE.match(raw)
+            if m:
+                blocks.append(("oli", f"{m.group(1)}. {m.group(2).strip()}"))
+                i += 1
+                continue
+            para = [s]
+            i += 1
+            while i < len(lines):
+                nxt = lines[i]
+                ns = nxt.strip()
+                if (not ns or ns.startswith("```") or nxt.strip().startswith(">") or
+                        self._EXPLORER_HEADING_RE.match(nxt) or
+                        self._EXPLORER_RULE_RE.match(nxt) or
+                        self._EXPLORER_BULLET_RE.match(nxt) or
+                        self._EXPLORER_ORDERED_RE.match(nxt)):
+                    break
+                para.append(ns)
+                i += 1
+            blocks.append(("p", " ".join(para)))
+        if in_code:
+            flush_code()
+        return blocks
+
+    def explorer_build_preview(self, item):
+        if item is None:
+            return {"title": "预览", "meta": self.explorer_display_path(),
+                    "blocks": [("p", "选择左侧文件或文件夹查看内容。")]}
+        if item["is_dir"]:
+            try:
+                child_count = len(os.listdir(item["abs"]))
+            except Exception:
+                child_count = 0
+            blocks = [("p", f"文件夹 · 共 {child_count} 项，双击进入。"), ("blank", ""),
+                      ("h3", item["name"])]
+            children = self.explorer_load_dir(item["rel"])
+            for ch in children[:80]:
+                blocks.append(("li", ch["name"] + ("/" if ch["is_dir"] else "")))
+            if len(children) > 80:
+                blocks.append(("p", f"… 其余 {len(children) - 80} 项未列出"))
+            if not children:
+                blocks.append(("p", "（空文件夹）"))
+            return {"title": item["name"], "meta": f"文件夹 · {child_count} 项",
+                    "blocks": blocks}
+        size = self.explorer_format_size(item["size"])
+        ext = item.get("ext", "")
+        type_label = self.explorer_type_label(item)
+        meta = f"{type_label} · {size}"
+        blocks = []
+        if ext == ".json":
+            txt, truncated, err = self.explorer_read_text(item["abs"])
+            if txt is None:
+                blocks = [("p", "（无法预览：二进制文件或读取失败）")]
+            else:
+                try:
+                    data = json.loads(txt)
+                    txt = json.dumps(data, ensure_ascii=False, indent=2)
+                except Exception:
+                    pass
+                for ln in txt.splitlines():
+                    blocks.append(("code", ln))
+                if truncated:
+                    blocks.append(("blank", ""))
+                    blocks.append(("p", "…（文件过大，仅预览前 256 KB）"))
+            return {"title": item["name"], "meta": meta, "blocks": blocks}
+        if ext in self.EXPLORER_TEXT_EXTS or not ext:
+            txt, truncated, err = self.explorer_read_text(item["abs"])
+            title = item["name"]
+            if txt is None:
+                msg = "（二进制文件，无法以文本方式预览）" if err == "binary" else f"（无法读取：{err}）"
+                blocks = [("p", msg)]
+            else:
+                header, body = self.explorer_parse_header(txt)
+                title = header.get("TITLE") or item["name"]
+                extra = []
+                if header.get("CODE"):
+                    extra.append("编号 " + header["CODE"])
+                if header.get("CATEGORY"):
+                    extra.append("分类 " + header["CATEGORY"])
+                meta = " · ".join([type_label, size] + extra)
+                if truncated:
+                    body += "\n\n…（文件过大，仅预览前 256 KB）"
+                blocks = self.explorer_markdown_blocks(body)
+                if not blocks:
+                    blocks = [("p", "（空文件）")]
+            return {"title": title, "meta": meta, "blocks": blocks}
+        # 其他扩展名：尝试按文本读取，读不了则提示二进制
+        txt, truncated, err = self.explorer_read_text(item["abs"])
+        if txt is None:
+            blocks = [("p", "（二进制文件，无法以文本方式预览）")]
+        else:
+            blocks = self.explorer_markdown_blocks(txt)
+            if truncated:
+                blocks.append(("p", "…（文件过大，仅预览前 256 KB）"))
+        return {"title": item["name"], "meta": meta, "blocks": blocks}
+
+    def explorer_preview_data(self):
+        item = self.explorer_selected_item()
+        key = None if item is None else (item["rel"], item["is_dir"], item["size"], item["mtime"])
+        cache = getattr(self, "_explorer_preview_cache", None)
+        if cache is not None and cache.get("key") == key:
+            return cache
+        data = self.explorer_build_preview(item)
+        data["key"] = key
+        self._explorer_preview_cache = data
+        return data
+
+    # ---- 资源管理器：Markdown 布局与绘制 ----
+    def _explorer_line_style(self, kind):
+        if kind == "h1":
+            return FONT_L, VISUAL["accent_lt"], 8, 6
+        if kind == "h2":
+            return FONT_M, VISUAL["accent"], 6, 4
+        if kind == "h3":
+            return FONT_S, VISUAL["accent_lt"], 4, 3
+        if kind == "code":
+            return FONT_MONO_S, TUI["text"], 0, 4
+        if kind == "quote":
+            return FONT_S, TUI["subtle"], 0, 4
+        if kind == "oli":
+            return FONT_S, VISUAL["text"], 0, 4
+        return FONT_S, VISUAL["text"], 4, 3
+
+    def explorer_wrap_runs(self, runs, max_w, kind):
+        base_font = self._explorer_line_style(kind)[0]
+        out = []
+        cur = []
+        cur_w = 0
+        for text, style in runs:
+            font = FONT_MONO_S if style == "code" else base_font
+            for ch in text:
+                w = ui_text_w(font, ch)
+                if cur and cur_w + w > max_w:
+                    out.append(cur); cur = []; cur_w = 0
+                if cur and cur[-1][1] == style:
+                    cur[-1] = (cur[-1][0] + ch, style)
+                else:
+                    cur.append((ch, style))
+                cur_w += w
+        if cur or not out:
+            out.append(cur)
+        return out
+
+    def explorer_layout_blocks(self, blocks, max_w):
+        lines = []
+        for kind, text in blocks:
+            if kind == "blank":
+                lines.append({"kind": "blank", "runs": [], "h": 8, "gap": 0, "indent": 0})
+                continue
+            if kind == "hr":
+                lines.append({"kind": "hr", "runs": [], "h": 10, "gap": 6, "indent": 0})
+                continue
+            font, color, gap, indent = self._explorer_line_style(kind)
+            runs = self.explorer_inline_runs(text)
+            if kind == "li":
+                runs = [("•  ", "normal")] + runs
+            if kind == "quote":
+                runs = [("│  ", "normal")] + runs
+            wrapped = self.explorer_wrap_runs(runs, max(40, max_w - indent), kind)
+            for wi, wr in enumerate(wrapped):
+                lines.append({"kind": kind, "runs": wr,
+                              "h": font.get_linesize() + 5,
+                              "gap": gap if wi == 0 else 0,
+                              "indent": indent})
+        if not lines:
+            lines.append({"kind": "blank", "runs": [], "h": 8, "gap": 0, "indent": 0})
+        return lines
+
+    def explorer_preview_layout(self, preview, width):
+        key = (preview.get("key"), width, len(preview.get("blocks", [])))
+        cache = getattr(self, "_explorer_layout_cache", None)
+        if cache is not None and cache.get("key") == key:
+            return cache["lines"]
+        lines = self.explorer_layout_blocks(preview.get("blocks", []), width)
+        self._explorer_layout_cache = {"key": key, "lines": lines}
+        return lines
+
+    def explorer_draw_runs(self, surf, runs, kind, x, y):
+        base_font, base_color, _, _ = self._explorer_line_style(kind)
+        cx = x
+        for txt, style in runs:
+            if not txt:
+                continue
+            font = FONT_MONO_S if style == "code" else base_font
+            if style == "link":
+                col = VISUAL["accent"]
+            elif style == "code":
+                col = VISUAL["accent_lt"]
+            elif style == "bold":
+                col = VISUAL["accent_lt"]
+            else:
+                col = base_color
+            w = ui_text_w(font, txt)
+            if style == "code":
+                pygame.draw.rect(surf, TUI["panel_hi"],
+                                 (cx - 2, y - 1, w + 4, font.get_linesize() + 2))
+            draw_text(surf, txt, font, col, cx, y)
+            if style == "bold":
+                draw_text(surf, txt, font, col, cx + 1, y)
+            if style == "link":
+                pygame.draw.line(surf, col,
+                                 (cx, y + font.get_height() - 2),
+                                 (cx + w, y + font.get_height() - 2), 1)
+            cx += w
+
+    def _explorer_draw_folder_icon(self, surf, x, y, size, open_dir=False):
+        col = VISUAL["accent"] if open_dir else TUI["inactive"]
+        top = y + 2
+        pygame.draw.rect(surf, col, (x, top, int(size * 0.45), 3))
+        pygame.draw.rect(surf, shade(col, 0.65), (x, top + 3, size, size - 5))
+        pygame.draw.rect(surf, col, (x, top + 3, size, size - 5), 1)
+
+    def _explorer_draw_file_icon(self, surf, x, y, size, selected=False):
+        col = VISUAL["accent"] if selected else TUI["inactive"]
+        pygame.draw.rect(surf, col, (x + 2, y, size - 5, size - 1), 1)
+        pygame.draw.line(surf, col, (x + size - 7, y), (x + size - 3, y + 5))
+        pygame.draw.line(surf, col, (x + size - 7, y), (x + size - 7, y + 5))
+        pygame.draw.line(surf, col, (x + size - 7, y + 5), (x + size - 3, y + 5))
+
+    def _explorer_draw_scrollbar(self, surf, rect, scroll, total, visible):
+        if total <= visible or total <= 0:
+            return
+        pygame.draw.rect(surf, TUI["panel"], rect)
+        h = max(16, int(rect.height * visible / total))
+        max_scroll = max(1, total - visible)
+        y = rect.y + int((rect.height - h) * max(0.0, min(1.0, scroll / max_scroll)))
+        pygame.draw.rect(surf, TUI["line"], (rect.x, y, rect.w, h))
+
     def open_database(self):
         self.state = "database"
-        self.db_tab = 0
-        self.db_sel = 0
-        self.db_scroll = 0
-        self.db_detail_open = False
-        self.db_detail_scroll = 0
-        self._db_wrap_cache = None
         self.play_ui("UI/ui_command_select_command_ui_icon.ogg", 0.7, 0.1)
-        self.db_card_rects = []
-        self.db_tab_rects = []
-        self.db_close_rect = pygame.Rect(0, 0, 0, 0)
+        self.explorer_init()
 
     def close_database(self):
         self.state = "menu"
         self.menu_t = 0.0
         self.menu_sel = [0.0] * len(MENU)
 
-    def db_cur_entries(self):
-        return self.archive_entries()[self.DB_TABS[self.db_tab][0]]
-
-    def db_open_detail(self):
-        cur = self.db_cur_eid()
-        if cur is None:
-            return
-        if cur[0] not in self.archive["unlocked"]:
-            self.toast = "// 该档案尚未解锁"; self.toast_timer = 1.2
-            return
-        self.db_detail_open = True
-        self.db_rel_sel = -1
-        self.db_detail_scroll = 0
-        self._db_wrap_cache = None
-        self.archive["read"].add(cur[0])
-        self.save_archive()
-        self.play_ui("UI/ui_button_pressed.ogg", 0.7, 0.05)
-
-    def db_detail_wrapped(self, max_w=332):
-        """详情页折行结果缓存：避免每帧逐字测量宽度 / 重复读文件。
-
-        每项是 (文本, 样式)：1=标题（大号亮色） 2=风味描述（小号亮色） 0=数值（小号暗色）。
-        """
-        key = (self.db_tab, self.db_sel)
-        cache = getattr(self, "_db_wrap_cache", None)
-        if cache is not None and cache.get("key") == key and cache.get("w") == max_w:
-            return cache["lines"]
-        out = []
-        dfrom = None
-        for i, line in enumerate(self.db_detail_lines()):
-            if i == 0:
-                dfrom = getattr(self, "_db_desc_from", None)
-            kind = 1 if i < 2 else (2 if (dfrom is not None and i >= dfrom) else 0)
-            font = FONT_S if kind == 1 else FONT_SMALL
-            for seg in wrap_text_px(line, font, max_w):
-                out.append((seg, kind))
-        self._db_wrap_cache = {"key": key, "w": max_w, "lines": out}
-        return out
-
     def _handle_database_event(self, event):
-        entries = self.db_cur_entries()
-        n = max(1, len(entries))
-        self.db_sel = max(0, min(self.db_sel, max(0, len(entries) - 1)))
-        if event.type == pygame.KEYDOWN and self.db_detail_open:
-            # ---- 详情页：ESC 返回 / U 标记未读 / TAB 或 ←→ 跳关联 ----
-            cur = self.db_cur_eid()
-            if event.key == pygame.K_ESCAPE:
-                self.db_detail_open = False
-            elif event.key == pygame.K_u and cur is not None:
-                self.archive["read"].discard(cur[0])
-                self.save_archive()
-                self.toast = t("db_unread_marked"); self.toast_timer = 1.4
-            elif event.key in (pygame.K_TAB, pygame.K_LEFT, pygame.K_RIGHT):
-                jumps = self.db_related_jumps()
-                if jumps:
-                    step = -1 if event.key == pygame.K_LEFT else 1
-                    self.db_rel_sel = (getattr(self, "db_rel_sel", -1) + step) % len(jumps)
-                    ti, si, _, eid = jumps[self.db_rel_sel]
-                    self.db_tab = ti
-                    self.db_sel = si
-                    self.db_scroll = max(0, si // 4 - 1)
-                    self.archive["read"].add(eid)
-                    self.save_archive()
-                    self.play_ui("UI/ui_button_pressed.ogg", 0.7, 0.05)
-            return True
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
-                self.close_database()
-            elif event.key in (pygame.K_LEFT, pygame.K_a):
-                self.db_sel = max(0, self.db_sel - 1)
-            elif event.key in (pygame.K_RIGHT, pygame.K_d):
-                self.db_sel = min(n - 1, self.db_sel + 1)
-            elif event.key in (pygame.K_UP, pygame.K_w):
-                self.db_sel = max(0, self.db_sel - 4)
-            elif event.key in (pygame.K_DOWN, pygame.K_s):
-                self.db_sel = min(n - 1, self.db_sel + 4)
-            elif event.key in (pygame.K_q, pygame.K_PAGEUP):
-                self.db_tab = (self.db_tab - 1) % len(self.DB_TABS)
-                self.db_sel = 0; self.db_scroll = 0; self.db_detail_open = False
-            elif event.key in (pygame.K_e, pygame.K_PAGEDOWN):
-                self.db_tab = (self.db_tab + 1) % len(self.DB_TABS)
-                self.db_sel = 0; self.db_scroll = 0; self.db_detail_open = False
-            elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
-                self.db_open_detail()
-        elif event.type == pygame.MOUSEWHEEL:
-            if self.db_detail_open:
-                mx = getattr(self, "_db_detail_max_scroll", 0)
-                self.db_detail_scroll = max(0, min(getattr(self, "db_detail_scroll", 0) - event.y, mx))
+            key = event.key
+            if key == pygame.K_ESCAPE:
+                if self.explorer_focus == "preview":
+                    self.explorer_focus = "list"
+                else:
+                    self.close_database()
+                return True
+            if key == pygame.K_F5:
+                self.explorer_refresh()
+                self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.05)
+                return True
+            if key == pygame.K_TAB:
+                self.explorer_focus = "preview" if self.explorer_focus == "list" else "list"
+                return True
+            if key == pygame.K_BACKSPACE:
+                self.explorer_go_up()
+                return True
+            if key == pygame.K_LEFT:
+                self.explorer_go_back()
+                return True
+            if key == pygame.K_RIGHT:
+                item = self.explorer_selected_item()
+                if item is not None and item["is_dir"]:
+                    self.explorer_navigate(item["rel"])
+                elif item is not None:
+                    self.explorer_focus = "preview"
+                return True
+            if key in (pygame.K_UP, pygame.K_DOWN, pygame.K_PAGEUP, pygame.K_PAGEDOWN,
+                       pygame.K_HOME, pygame.K_END):
+                if self.explorer_focus == "preview":
+                    step = 36
+                    page = max(60, self.explorer_prev_rect.height - 100)
+                    if key == pygame.K_UP:
+                        delta = -step
+                    elif key == pygame.K_DOWN:
+                        delta = step
+                    elif key == pygame.K_PAGEUP:
+                        delta = -page
+                    elif key == pygame.K_PAGEDOWN:
+                        delta = page
+                    elif key == pygame.K_HOME:
+                        delta = -10 ** 9
+                    else:
+                        delta = 10 ** 9
+                    self.explorer_prev_scroll = max(
+                        0, min(getattr(self, "explorer_prev_max_scroll", 0),
+                               getattr(self, "explorer_prev_scroll", 0) + delta))
+                    return True
+                n = len(self.explorer_items)
+                if n:
+                    if key == pygame.K_UP:
+                        self.explorer_sel = max(0, self.explorer_sel - 1)
+                    elif key == pygame.K_DOWN:
+                        self.explorer_sel = min(n - 1, self.explorer_sel + 1)
+                    elif key == pygame.K_PAGEUP:
+                        self.explorer_sel = max(0, self.explorer_sel - 10)
+                    elif key == pygame.K_PAGEDOWN:
+                        self.explorer_sel = min(n - 1, self.explorer_sel + 10)
+                    elif key == pygame.K_HOME:
+                        self.explorer_sel = 0
+                    else:
+                        self.explorer_sel = n - 1
+                    self.explorer_preview_changed()
+                return True
+            if key in (pygame.K_RETURN, pygame.K_SPACE):
+                self.explorer_activate_item()
+                return True
+            return True
+        if event.type == pygame.MOUSEWHEEL:
+            mx, my = pygame.mouse.get_pos()
+            if self.explorer_prev_rect.collidepoint((mx, my)):
+                self.explorer_prev_scroll = max(
+                    0, min(getattr(self, "explorer_prev_max_scroll", 0),
+                           getattr(self, "explorer_prev_scroll", 0) - event.y * 42))
+            elif self.explorer_tree_rect.collidepoint((mx, my)):
+                self.explorer_tree_scroll = max(0, self.explorer_tree_scroll - event.y)
             else:
-                self.db_scroll = max(0, self.db_scroll - event.y)
-        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            for idx, rect in getattr(self, "db_card_rects", []):
-                if rect.collidepoint(event.pos):
-                    self.db_sel = idx
-                    self.db_open_detail()
-                    break
-            for i, rect in enumerate(getattr(self, "db_tab_rects", [])):
-                if rect.collidepoint(event.pos):
-                    self.db_tab = i; self.db_sel = 0; self.db_scroll = 0
-                    self.db_detail_open = False
-                    break
-            if self.db_close_rect.collidepoint(event.pos):
+                self.explorer_scroll = max(0, self.explorer_scroll - event.y)
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button in (4, 5):
+            mx, my = event.pos
+            dy = -1 if event.button == 4 else 1
+            if self.explorer_prev_rect.collidepoint((mx, my)):
+                self.explorer_prev_scroll = max(
+                    0, min(getattr(self, "explorer_prev_max_scroll", 0),
+                           getattr(self, "explorer_prev_scroll", 0) + dy * 42))
+            elif self.explorer_tree_rect.collidepoint((mx, my)):
+                self.explorer_tree_scroll = max(0, getattr(self, "explorer_tree_scroll", 0) + dy)
+            else:
+                self.explorer_scroll = max(0, getattr(self, "explorer_scroll", 0) + dy)
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            pos = event.pos
+            if self.explorer_close_rect.collidepoint(pos):
                 self.close_database()
+                return True
+            if self.explorer_back_rect.collidepoint(pos):
+                self.explorer_go_back()
+                return True
+            if self.explorer_up_rect.collidepoint(pos):
+                self.explorer_go_up()
+                return True
+            if self.explorer_refresh_rect.collidepoint(pos):
+                self.explorer_refresh()
+                self.play_ui("UI/ui_button_pressed.ogg", 0.6, 0.05)
+                return True
+            for prel, rect in getattr(self, "explorer_crumb_rects", []):
+                if rect.collidepoint(pos):
+                    self.explorer_navigate(prel)
+                    return True
+            for ti, rel, rect in getattr(self, "explorer_tree_rects", []):
+                if rect.collidepoint(pos):
+                    self.explorer_navigate(rel)
+                    return True
+            for idx, rect in getattr(self, "explorer_row_rects", []):
+                if rect.collidepoint(pos):
+                    now = time_module.time()
+                    last_idx, last_t = getattr(self, "_explorer_last_click", (-1, 0.0))
+                    self.explorer_sel = idx
+                    self.explorer_focus = "list"
+                    self.explorer_preview_changed()
+                    self._explorer_last_click = (idx, now)
+                    if idx == last_idx and now - last_t < 0.45:
+                        self._explorer_last_click = (-1, 0.0)
+                        self.explorer_activate_item()
+                    return True
+            if self.explorer_prev_rect.collidepoint(pos):
+                self.explorer_focus = "preview"
+                return True
+            if self.explorer_tree_rect.collidepoint(pos) or self.explorer_list_rect.collidepoint(pos):
+                self.explorer_focus = "list"
+                return True
         return True
 
-    def db_detail_lines(self):
-        entries = self.db_cur_entries()
-        if not entries:
-            return ["（空）"]
-        self.db_sel = max(0, min(self.db_sel, len(entries) - 1))
-        tab, key = self.DB_TABS[self.db_tab][0], entries[self.db_sel][2]
-        self._db_desc_from = None          # 描述段的起始行（折行时用来换配色）
-        if tab == "UNIT":
-            u = UNIT_CFG.get(key, {})
-            lines = [TEXTS["unit_names"].get(key, key), "",
-                     f"HP {u.get('hp', 0):.0f}   速度 {u.get('speed', 0):.0f}",
-                     f"装甲 {u.get('armor', 0):.0f}   护盾 {u.get('shield_ratio', 0) * 100:.0f}%",
-                     f"经验 {u.get('xp', 0)}"]
-            return self._append_lore(lines, f"UNIT-{key}")
-        if tab == "WPN":
-            c = WEAPON_CFG.get(key) or ARCHIVE_ONLY_WPN.get(key) or {}
-            lines = [c.get("name", key), "",
-                     f"伤害 {c.get('damage', 0):.0f}   射程 {c.get('range', 0):.0f}",
-                     f"间隔 {c.get('cd', 0):.2f}s   弹速 {c.get('proj_speed', 0):.0f}",
-                     f"类型 {c.get('dtype', 'energy')}   幅能 {c.get('flux', 0):.1f}",
-                     c.get("tags", "")]
-            paras = weapon_desc(key)
-            if paras:
-                lines.append("")
-                self._db_desc_from = len(lines)      # 从这里开始是风味描述
-                for para in paras:
-                    lines.append(para)
-                    lines.append("")
-            else:
-                lines.append("")
-                lines.append("（暂无档案描述）")
-            return lines
-        if tab == "HM":
-            h = HULLMOD_CFG.get(key, {})
-            lines = [h.get("name", key), "", f"OP {h.get('op', 0)}   价格 {h.get('price', 0)}",
-                     h.get("desc", "")]
-            return self._append_lore(lines, f"HM-{key}")
-        if tab == "LPC":
-            f = LPC_CFG.get(key, {})
-            lines = [f.get("name", key), "", f"角色 {f.get('role', '')}   编队 {f.get('wing', 1)}",
-                     f"HP {f.get('hp', 0):.0f}   速度 {f.get('speed', 0):.0f}",
-                     f"伤害 {f.get('damage', 0):.0f}   射程 {f.get('range', 0):.0f}"]
-            return self._append_lore(lines, f"LPC-{key}")
-        if tab == "FACILITY":
-            f = COLONY_CFG["facilities"].get(key, {})
-            lines = [f.get("name", key), "",
-                     f"造价 {f.get('cost', 0)} G   上限 {f.get('max', 0)} 级",
-                     "等级：" + " → ".join(f.get("levels", [])), ""]
-            eff = []
-            if f.get("income"):
-                eff.append(f"产出 +{f['income']:.0f}")
-            if f.get("hp_regen"):
-                eff.append(f"舰体恢复 +{f['hp_regen']:.1f}/s")
-            if f.get("radar"):
-                eff.append(f"雷达 +{f['radar']:.0f}")
-            if f.get("patrol"):
-                eff.append("组建巡逻舰队")
-            if f.get("defense"):
-                eff.append("提供要塞炮台")
-            if eff:
-                lines.append("效果：" + "   ".join(eff))
-            lines.append(f.get("desc", ""))
-            lines.append("")
-            lines.append("首次建造后解锁本条档案。")
-            return lines
-        if tab == "EVENT":
-            ev = next((e for e in EVENT_ARCHIVE if e["key"] == key), None)
-            if ev is None:
-                return [key]
-            out = [ev["name"], "", ev.get("desc", ""), ""]
-            rel = self.archive_related("EVENT", key)
-            if rel:
-                label = self.archive_label("UNIT", rel[0][1])
-                out.append(f"关联档案：{label}")
-            out.append("首次触发后记录于档案库。")
-            return out
-        # ---- LORE：世界观档案（头部 TITLE/CODE/CATEGORY，正文在 '---' 之后）----
-        if tab == "LORE":
-            return [self.lore_title(key), ""] + self.lore_body(key)
-        # ---- FILE：资源目录里的文本档案 ----
-        path = os.path.join(RESOURCE_DIR, "data", "LOGS", key)
-        try:
-            txt = io.open(path, encoding="utf-8", errors="replace").read()
-        except Exception:
-            txt = "（无法读取）"
-        return [key] + txt.splitlines()[:18]
-
-    def _db_icon(self, tab, key, size):
-        if tab == "HM":
-            return self.hullmod_icon(key, size)
-        if tab == "FACILITY":
-            try:
-                lv = max(1, int(getattr(self.colony, "facilities", {}).get(key, 0)) or 1)
-                return self.industry_icon(key, size, lv)
-            except Exception:
-                return None
-        return None
-
     def draw_database(self, surf):
-        o = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); o.fill((0, 0, 0, 215)); surf.blit(o, (0, 0))
+        o = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        o.fill((0, 0, 0, 215))
+        surf.blit(o, (0, 0))
         panel = pygame.Rect(70, 50, WIDTH - 140, HEIGHT - 100)
-        tui_panel(surf, panel, "ARCHIVE // 档案库")
-        draw_text(surf, "A R C H I V E", FONT_MONO_L, VISUAL["accent"], panel.centerx, panel.top + 20, center=True)
-        self.db_close_rect = pygame.Rect(panel.right - 40, panel.top + 12, 28, 28)
-        pygame.draw.rect(surf, TUI["panel_hi"], self.db_close_rect)
-        pygame.draw.rect(surf, VISUAL["accent"], self.db_close_rect, 1)
-        draw_text(surf, "X", FONT_MONO, VISUAL["accent"], self.db_close_rect.centerx, self.db_close_rect.centery, center=True)
+        tui_panel(surf, panel, "EXPLORER // 数据资源管理器")
+        draw_text(surf, "F I L E   E X P L O R E R", FONT_MONO_L, VISUAL["accent"],
+                  panel.centerx, panel.top + 22, center=True)
+        self.explorer_close_rect = pygame.Rect(panel.right - 40, panel.top + 12, 28, 28)
+        pygame.draw.rect(surf, TUI["panel_hi"], self.explorer_close_rect)
+        pygame.draw.rect(surf, VISUAL["accent"], self.explorer_close_rect, 1)
+        draw_text(surf, "X", FONT_MONO, VISUAL["accent"], self.explorer_close_rect.centerx,
+                  self.explorer_close_rect.centery, center=True)
         mouse = pygame.mouse.get_pos()
-        self.db_tab_rects = []
-        tx = panel.left + 24
-        for i, (tab, name) in enumerate(self.DB_TABS):
-            rect = pygame.Rect(tx, panel.top + 50, 108, 28)
-            self.db_tab_rects.append(rect)
-            sel = (i == self.db_tab)
-            if sel:
-                pygame.draw.rect(surf, VISUAL["accent"], rect)
-                col = VISUAL["bg"]
-            else:
-                pygame.draw.rect(surf, shade(VISUAL["accent"], 0.4), rect, 1)
-                col = TUI["inactive"]
-            draw_text(surf, name, FONT_S, col, rect.centerx, rect.centery - 7, center=True)
-            if rect.collidepoint(mouse):
-                self.ui_hover(("db", i))
-            tx += 116
-        entries = self.db_cur_entries()
-        if entries:
-            self.db_sel = max(0, min(self.db_sel, len(entries) - 1))
-        else:
-            self.db_sel = 0
-        grid = pygame.Rect(panel.left + 24, panel.top + 88, 720, panel.height - 140)
-        right = pygame.Rect(grid.right + 12, grid.top, panel.right - 24 - (grid.right + 12), grid.height)
-        cols = 4
-        cw, ch, gap = 164, 110, 10
-        rows_visible = max(1, (grid.height - 10) // (ch + gap))
-        row = self.db_sel // cols
-        if row < self.db_scroll:
-            self.db_scroll = row
-        elif row >= self.db_scroll + rows_visible:
-            self.db_scroll = row - rows_visible + 1
-        self.db_scroll = max(0, self.db_scroll)
-        self.db_card_rects = []
-        clip = surf.get_clip(); surf.set_clip(grid)
-        for idx, (eid, label, key) in enumerate(entries):
-            r_, c_ = idx // cols, idx % cols
-            ry = r_ - self.db_scroll
-            if ry < 0 or ry >= rows_visible:
-                continue
-            rect = pygame.Rect(grid.x + c_ * (cw + gap), grid.y + ry * (ch + gap), cw, ch)
-            self.db_card_rects.append((idx, rect))
-            unlocked = eid in self.archive["unlocked"]
-            read = eid in self.archive["read"]
-            sel = (idx == self.db_sel)
-            bg = TUI["selected"] if sel else TUI["panel_hi"]
-            if not unlocked:
-                bg = TUI["panel"]
-            pygame.draw.rect(surf, bg, rect)
-            pygame.draw.rect(surf, VISUAL["accent"] if sel else TUI["line"], rect, 1)
-            # 展示层编号（ENEMY-003）：不再直接泄漏内部 kind
-            draw_text(surf, self.archive_code(self.DB_TABS[self.db_tab][0], idx),
-                      FONT_MONO_S, TUI["subtle"], rect.x + 8, rect.y + 6)
-            icon = self._db_icon(self.DB_TABS[self.db_tab][0], key, 40)
-            if icon and unlocked:
-                surf.blit(icon, (rect.centerx - 20, rect.y + 26))
-            else:
-                draw_text(surf, "???" if not unlocked else "◆", FONT_L,
-                          TUI["subtle"] if not unlocked else VISUAL["accent"],
-                          rect.centerx, rect.y + 44, center=True)
-            title = label if unlocked else "???"
-            if len(title) > 16:
-                title = title[:15] + "…"
-            draw_text(surf, title, FONT_S, VISUAL["text"] if unlocked else TUI["subtle"],
-                      rect.centerx, rect.y + 74, center=True)
-            status = "未解锁" if not unlocked else ("√ 已读" if read else "● 未读")
-            scol = TUI["subtle"] if not unlocked else (VISUAL["green"] if read else VISUAL["orange"])
-            draw_text(surf, status, FONT_SMALL, scol, rect.centerx, rect.bottom - 18, center=True)
-            if rect.collidepoint(mouse):
-                self.ui_hover(("dbc", idx))
-        surf.set_clip(clip)
-        pygame.draw.rect(surf, TUI["panel"], right); pygame.draw.rect(surf, TUI["line"], right, 1)
-        if self.db_detail_open:
-            body_top = right.top + 14
-            body_limit = right.bottom - 92
-            wrapped = self.db_detail_wrapped(right.width - 28)
-            total_h = sum(22 if kind == 1 else 17 for _, kind in wrapped)
-            self._db_detail_max_scroll = max(0, total_h - (body_limit - body_top))
-            self.db_detail_scroll = max(0, min(getattr(self, "db_detail_scroll", 0),
-                                               self._db_detail_max_scroll))
-            clip_prev = surf.get_clip()
-            surf.set_clip(pygame.Rect(right.x + 2, body_top - 2,
-                                      right.width - 4, (body_limit - body_top) + 22))
-            dy = body_top - self.db_detail_scroll
-            for seg, kind in wrapped:
-                if dy > body_limit:
-                    break
-                draw_text(surf, seg, FONT_S if kind == 1 else FONT_SMALL,
-                          VISUAL["text"] if kind else TUI["inactive"],
-                          right.x + 14, dy)
-                dy += 22 if kind == 1 else 17
-            surf.set_clip(clip_prev)
-            cur = self.db_cur_eid()
-            meta_y = right.bottom - 60
-            ts = self.archive.get("times", {}).get(cur[0] if cur else "")
-            if ts:
-                draw_text(surf, t("db_unlock_at", t=ts), FONT_MONO_S, TUI["subtle"],
-                          right.x + 14, meta_y)
-                meta_y += 16
-            jumps = self.db_related_jumps()
-            if jumps:
-                draw_text(surf, t("db_related", name=jumps[0][2]), FONT_MONO_S,
-                          VISUAL["accent_lt"], right.x + 14, meta_y)
-            hint = t("db_detail_hint_rel") if jumps else t("db_detail_hint")
-            if getattr(self, "_db_detail_max_scroll", 0) > 0:
-                hint += "    滚轮翻阅"
-            draw_text(surf, hint, FONT_MONO_S, TUI["subtle"],
-                      right.centerx, right.bottom - 18, center=True)
-        else:
-            draw_text(surf, "选择卡片查看档案", FONT_S, TUI["subtle"],
-                      right.centerx, right.centery - 10, center=True)
-        locked = sum(1 for e in entries if e[0] not in self.archive["unlocked"])
-        read_n = sum(1 for e in entries if e[0] in self.archive["read"])
-        draw_text(surf, f"已解锁 {len(entries) - locked}/{len(entries)}   已读 {read_n}/{len(entries)}",
-                  FONT_MONO_S, TUI["inactive"], panel.centerx, panel.bottom - 40, center=True)
-        draw_text(surf, "↑↓←→ 移动   Enter 查看   Q/E 切换分类   ESC 返回", FONT_MONO_S,
-                  TUI["subtle"], panel.centerx, panel.bottom - 20, center=True)
+        clip = surf.get_clip()
 
-    # ---- 背包 ----
-    INV_TABS = [("weapon", "武器"), ("hullmod", "船插"), ("core", "AI 核心"),
-                ("item", "殖民地物品")]
+        # ---- 工具栏与面包屑 ----
+        ty = panel.top + 56
+        bx = panel.left + 24
+
+        def _tb_btn(rect, label, enabled=True):
+            hover = rect.collidepoint(mouse) and enabled
+            pygame.draw.rect(surf, TUI["selected"] if hover else TUI["panel_hi"], rect)
+            pygame.draw.rect(surf, VISUAL["accent"] if hover else TUI["line"], rect, 1)
+            draw_text(surf, label, FONT_S, VISUAL["text"] if enabled else TUI["subtle"],
+                      rect.centerx, rect.centery - 7, center=True)
+
+        self.explorer_back_rect = pygame.Rect(bx, ty, 48, 26)
+        _tb_btn(self.explorer_back_rect, "←", bool(self.explorer_history))
+        bx += 54
+        self.explorer_up_rect = pygame.Rect(bx, ty, 48, 26)
+        _tb_btn(self.explorer_up_rect, "↑", bool(self.explorer_cwd))
+        bx += 54
+        self.explorer_refresh_rect = pygame.Rect(bx, ty, 48, 26)
+        _tb_btn(self.explorer_refresh_rect, "F5", True)
+        bx += 58
+        addr = pygame.Rect(bx, ty, panel.right - 24 - bx, 26)
+        pygame.draw.rect(surf, TUI["panel"], addr)
+        pygame.draw.rect(surf, TUI["line"], addr, 1)
+        self.explorer_crumb_rects = []
+        cx = addr.x + 8
+        parts = [("", self.EXPLORER_ROOT_LABEL)]
+        rel = str(self.explorer_cwd or "").replace("\\", "/").strip("/")
+        acc = ""
+        for seg in [s for s in rel.split("/") if s]:
+            acc = (acc + "/" + seg) if acc else seg
+            parts.append((acc, seg))
+        for i, (prel, label) in enumerate(parts):
+            if i:
+                cx += 6
+                draw_text(surf, "›", FONT_S, TUI["subtle"], cx, ty + 4)
+                cx += 10
+            txt = ui_fit_text(FONT_S, label, max(40, addr.right - cx - 8))
+            w = ui_text_w(FONT_S, txt)
+            r = pygame.Rect(cx, ty + 2, w + 8, 22)
+            self.explorer_crumb_rects.append((prel, r))
+            if r.collidepoint(mouse):
+                self.ui_hover(("exp_crumb", i))
+            sel = (prel == self.explorer_cwd)
+            draw_text(surf, txt, FONT_S, VISUAL["accent_lt"] if sel else TUI["inactive"],
+                      cx + 4, ty + 5)
+            cx += w + 8
+            if cx > addr.right - 20:
+                break
+
+        # ---- 三栏布局 ----
+        content_top = panel.top + 90
+        content_bottom = panel.bottom - 46
+        content_h = content_bottom - content_top
+        left = panel.left + 24
+        tree_w = 220
+        list_w = 340
+        gap = 8
+        tree_rect = pygame.Rect(left, content_top, tree_w, content_h)
+        list_rect = pygame.Rect(tree_rect.right + gap, content_top, list_w, content_h)
+        prev_rect = pygame.Rect(list_rect.right + gap, content_top,
+                                panel.right - 24 - (list_rect.right + gap), content_h)
+        self.explorer_tree_rect = tree_rect
+        self.explorer_list_rect = list_rect
+        self.explorer_prev_rect = prev_rect
+
+        def _pane(rect, title, count_txt=""):
+            pygame.draw.rect(surf, TUI["panel"], rect)
+            hdr = pygame.Rect(rect.x, rect.y, rect.width, 26)
+            pygame.draw.rect(surf, TUI["panel_hi"], hdr)
+            draw_text(surf, title, FONT_MONO_S, VISUAL["accent"], rect.x + 10, rect.y + 6)
+            if count_txt:
+                ui_text_right(surf, count_txt, FONT_MONO_S, TUI["subtle"],
+                              rect.right - 8, rect.y + 6)
+            pygame.draw.rect(surf, TUI["line"], rect, 1)
+            pygame.draw.line(surf, TUI["line"], (rect.x, rect.y + 26),
+                             (rect.right, rect.y + 26))
+
+        items = self.explorer_items
+        _pane(tree_rect, "目录", "")
+        _pane(list_rect, "文件", f"{len(items)} 项")
+        _pane(prev_rect, "预览", "")
+
+        # ---- 左侧：目录树 ----
+        tree_rows = max(1, (tree_rect.height - 34) // 24)
+        tree_idx = next((i for i, t in enumerate(self.explorer_tree)
+                         if t[0] == self.explorer_cwd), 0)
+        self.explorer_tree_sel = tree_idx
+        if tree_idx < self.explorer_tree_scroll:
+            self.explorer_tree_scroll = tree_idx
+        elif tree_idx >= self.explorer_tree_scroll + tree_rows:
+            self.explorer_tree_scroll = tree_idx - tree_rows + 1
+        self.explorer_tree_scroll = max(
+            0, min(self.explorer_tree_scroll,
+                   max(0, len(self.explorer_tree) - tree_rows)))
+        self.explorer_tree_rects = []
+        surf.set_clip(pygame.Rect(tree_rect.x + 1, tree_rect.y + 27,
+                                  tree_rect.width - 2, tree_rect.height - 28))
+        for ti in range(self.explorer_tree_scroll,
+                        min(len(self.explorer_tree),
+                            self.explorer_tree_scroll + tree_rows)):
+            rel_t, depth, name = self.explorer_tree[ti]
+            row = pygame.Rect(tree_rect.x + 2,
+                              tree_rect.y + 30 + (ti - self.explorer_tree_scroll) * 24,
+                              tree_rect.width - 4, 22)
+            self.explorer_tree_rects.append((ti, rel_t, row))
+            if rel_t == self.explorer_cwd:
+                pygame.draw.rect(surf, TUI["selected"], row)
+                pygame.draw.rect(surf, VISUAL["accent"], row, 1)
+            elif row.collidepoint(mouse):
+                pygame.draw.rect(surf, TUI["panel_hi"], row)
+                self.ui_hover(("exp_tree", ti))
+            x = row.x + 8 + depth * 16
+            if depth > 0:
+                px = row.x + 8 + (depth - 1) * 16 + 6
+                pygame.draw.line(surf, TUI["line"], (px, row.y), (px, row.bottom), 1)
+            self._explorer_draw_folder_icon(surf, x, row.y + 3, 16,
+                                            open_dir=(rel_t == self.explorer_cwd))
+            txt = ui_fit_text(FONT_S, name, row.right - (x + 22) - 4)
+            draw_text(surf, txt, FONT_S,
+                      VISUAL["text"] if rel_t == self.explorer_cwd else TUI["inactive"],
+                      x + 22, row.y + 3)
+        surf.set_clip(clip)
+        if len(self.explorer_tree) > tree_rows:
+            self._explorer_draw_scrollbar(
+                surf, pygame.Rect(tree_rect.right - 7, tree_rect.y + 30, 4, tree_rect.height - 34),
+                self.explorer_tree_scroll, len(self.explorer_tree), tree_rows)
+
+        # ---- 中间：文件列表 ----
+        list_rows = max(1, (list_rect.height - 52) // 26)
+        if items:
+            self.explorer_sel = max(0, min(self.explorer_sel, len(items) - 1))
+        else:
+            self.explorer_sel = 0
+        if self.explorer_sel < self.explorer_scroll:
+            self.explorer_scroll = self.explorer_sel
+        elif self.explorer_sel >= self.explorer_scroll + list_rows:
+            self.explorer_scroll = self.explorer_sel - list_rows + 1
+        self.explorer_scroll = max(
+            0, min(self.explorer_scroll, max(0, len(items) - list_rows)))
+        hy = list_rect.y + 31
+        draw_text(surf, "名称", FONT_SMALL, TUI["subtle"], list_rect.x + 10, hy)
+        draw_text(surf, "类型", FONT_SMALL, TUI["subtle"], list_rect.x + 200, hy)
+        draw_text(surf, "大小", FONT_SMALL, TUI["subtle"], list_rect.x + 270, hy)
+        pygame.draw.line(surf, TUI["line"], (list_rect.x, hy + 16),
+                         (list_rect.right, hy + 16))
+        self.explorer_row_rects = []
+        surf.set_clip(pygame.Rect(list_rect.x + 1, list_rect.y + 48,
+                                  list_rect.width - 2, list_rect.height - 49))
+        for idx in range(self.explorer_scroll,
+                         min(len(items), self.explorer_scroll + list_rows)):
+            it = items[idx]
+            row = pygame.Rect(list_rect.x + 2,
+                              list_rect.y + 49 + (idx - self.explorer_scroll) * 26,
+                              list_rect.width - 4, 24)
+            self.explorer_row_rects.append((idx, row))
+            selected = (idx == self.explorer_sel)
+            if selected:
+                pygame.draw.rect(surf, TUI["selected"], row)
+                pygame.draw.rect(surf, VISUAL["accent"], row, 1)
+            elif row.collidepoint(mouse):
+                pygame.draw.rect(surf, TUI["panel_hi"], row)
+                self.ui_hover(("exp_row", idx))
+            ix = row.x + 8
+            if it["is_dir"]:
+                self._explorer_draw_folder_icon(surf, ix, row.y + 3, 16, open_dir=selected)
+            else:
+                self._explorer_draw_file_icon(surf, ix, row.y + 3, 16, selected)
+            name_txt = ui_fit_text(FONT_S, it["name"], 166)
+            draw_text(surf, name_txt, FONT_S,
+                      VISUAL["text"] if selected else TUI["inactive"],
+                      ix + 22, row.y + 4)
+            type_txt = ui_fit_text(FONT_SMALL, self.explorer_type_label(it), 62)
+            draw_text(surf, type_txt, FONT_SMALL, TUI["subtle"], row.x + 198, row.y + 7)
+            if it["is_dir"]:
+                draw_text(surf, "—", FONT_SMALL, TUI["subtle"], row.x + 268, row.y + 7)
+            else:
+                draw_text(surf, self.explorer_format_size(it["size"]), FONT_SMALL,
+                          TUI["subtle"], row.x + 268, row.y + 7)
+        surf.set_clip(clip)
+        if len(items) > list_rows:
+            self._explorer_draw_scrollbar(
+                surf, pygame.Rect(list_rect.right - 7, list_rect.y + 49, 4, list_rect.height - 52),
+                self.explorer_scroll, len(items), list_rows)
+        if not items:
+            draw_text(surf, "此文件夹为空", FONT_S, TUI["subtle"],
+                      list_rect.centerx, list_rect.y + 100, center=True)
+
+        # ---- 右侧：Markdown / JSON 预览 ----
+        preview = self.explorer_preview_data()
+        if preview.get("key") != getattr(self, "_explorer_preview_key", None):
+            self._explorer_preview_key = preview.get("key")
+            self.explorer_prev_scroll = 0
+            self._explorer_layout_cache = None
+        draw_text(surf, ui_fit_text(FONT_S, preview["title"], prev_rect.width - 24),
+                  FONT_S, VISUAL["text"], prev_rect.x + 10, prev_rect.y + 32)
+        draw_text(surf, ui_fit_text(FONT_SMALL, preview.get("meta", ""), prev_rect.width - 24),
+                  FONT_SMALL, TUI["subtle"], prev_rect.x + 10, prev_rect.y + 52)
+        pygame.draw.line(surf, TUI["line"], (prev_rect.x, prev_rect.y + 70),
+                         (prev_rect.right, prev_rect.y + 70))
+        body_rect = pygame.Rect(prev_rect.x + 2, prev_rect.y + 72,
+                                prev_rect.width - 4, prev_rect.height - 74)
+        lines = self.explorer_preview_layout(preview, body_rect.width - 34)
+        total_h = sum(ln["gap"] + ln["h"] for ln in lines)
+        self.explorer_prev_max_scroll = max(0, total_h - body_rect.height + 8)
+        self.explorer_prev_scroll = max(
+            0, min(self.explorer_prev_scroll, self.explorer_prev_max_scroll))
+        surf.set_clip(body_rect)
+        y = body_rect.y + 4 - self.explorer_prev_scroll
+        for ln in lines:
+            y += ln["gap"]
+            if y > body_rect.bottom:
+                break
+            if ln["kind"] == "blank":
+                y += ln["h"]
+                continue
+            if ln["kind"] == "hr":
+                if y + ln["h"] >= body_rect.y:
+                    pygame.draw.line(surf, TUI["line"],
+                                     (body_rect.x + 14, y + 4),
+                                     (body_rect.right - 16, y + 4))
+                y += ln["h"]
+                continue
+            if y + ln["h"] >= body_rect.y:
+                if ln["kind"] == "code":
+                    pygame.draw.rect(surf, TUI["panel_hi"],
+                                     (body_rect.x + 6, y - 1,
+                                      body_rect.width - 12, ln["h"]))
+                self.explorer_draw_runs(surf, ln["runs"], ln["kind"],
+                                        body_rect.x + 14 + ln["indent"], y + 2)
+            y += ln["h"]
+        surf.set_clip(clip)
+        if self.explorer_prev_max_scroll > 0:
+            self._explorer_draw_scrollbar(
+                surf, pygame.Rect(prev_rect.right - 8, body_rect.y, 4, body_rect.height),
+                self.explorer_prev_scroll, total_h, body_rect.height)
+
+        # ---- 状态栏 ----
+        status = self.explorer_display_path()
+        draw_text(surf, ui_fit_text(FONT_MONO_S, status, panel.width - 360),
+                  FONT_MONO_S, TUI["inactive"], panel.left + 24, panel.bottom - 38)
+        focus_txt = "焦点: 预览" if self.explorer_focus == "preview" else "焦点: 文件列表"
+        ui_text_right(surf, focus_txt, FONT_MONO_S, VISUAL["accent_lt"],
+                      panel.right - 24, panel.bottom - 38)
+        hint = "↑↓ 选择   Enter 打开   Backspace 上级   ← 后退   Tab 切换预览   F5 刷新   ESC 关闭"
+        draw_text(surf, ui_fit_text(FONT_MONO_S, hint, panel.width - 48),
+                  FONT_MONO_S, TUI["subtle"], panel.centerx, panel.bottom - 20, center=True)
+
+    # ---- 背包（网格货舱）----
+    INV_TABS = [("all", "全部"), ("weapon", "武器/战机"),
+                ("core", "AI 核心"), ("item", "殖民地"), ("nuke", "核武"),
+                ("resource", "资源")]
+    INV_SORTS = [("category", "类别"), ("name", "名称"), ("count", "数量"),
+                 ("value", "价值")]
+    INV_KIND_LABEL = {"weapon": "武器", "lpc": "战机",
+                      "core": "AI 核心", "item": "殖民地物品", "nuke": "核武",
+                      "blueprint": "蓝图", "resource": "殖民地资源"}
+    INV_ACTION_LABEL = {"refit": "去装配", "governor": "任命为总督",
+                        "colony": "去殖民地安装", "nuke": "打开核指挥",
+                        "cargo": "打开殖民地背包"}
+    INV_GRID_COLS = 10
+    INV_GRID_ROWS = 6
+    INV_CELL = 76
+    INV_GAP = 4
 
     def open_inventory(self):
         self.state = "inventory"
         self.inv_tab = 0
         self.inv_sel = 0
         self.inv_scroll = 0
+        self.inv_sort = "category"
         self.inv_rects = []
+        self.inv_tab_rects = []
+        self.inv_detail_rect = pygame.Rect(0, 0, 0, 0)
+        self.inv_action_rect = pygame.Rect(0, 0, 0, 0)
+        self.inv_drop_rect = pygame.Rect(0, 0, 0, 0)
+        self.inv_grid_rect = pygame.Rect(0, 0, 0, 0)
+        self.inv_close_rect = pygame.Rect(0, 0, 0, 0)
+        self.inv_sort_rect = pygame.Rect(0, 0, 0, 0)
+        self.inv_sort_rects = []
+        self.inv_sort_menu = False
+        self.inv_sort_menu_sel = 0
+        self.inv_menu = None
+        self.inv_menu_rects = []
+        self.inv_confirm = None
+        self.inv_confirm_rects = []
+        self.inv_drag = None
+        self.inv_last_click = None
+        self.inv_scroll_track_rect = pygame.Rect(0, 0, 0, 0)
+        self.inv_scroll_thumb_rect = pygame.Rect(0, 0, 0, 0)
+        self.inv_scroll_drag = False
 
     def close_inventory(self):
+        self.inv_menu = None
+        self.inv_drag = None
+        self.inv_confirm = None
+        self.inv_sort_menu = False
+        self.inv_scroll_drag = False
         self.state = "playing"
         self.play_ui("UI/ui_command_selection_cleared.ogg", 0.6, 0.1)
 
-    def inv_entries(self):
+    def _inv_make_entry(self, kind, iid, name, count, price=0, equipped=False):
+        action = {"weapon": "refit", "lpc": "refit",
+                  "core": "governor", "item": "colony", "nuke": "nuke",
+                  "blueprint": "research"}[kind]
+        return {"uid": "%s:%s" % (kind, iid), "id": iid, "kind": kind,
+                "name": name, "count": int(count), "price": int(price),
+                "category": kind, "equipped": bool(equipped),
+                "sellable": kind in ("weapon", "lpc"),
+                "action": action}
+
+    def _inv_resource_entry(self, rid, count):
+        spec = COLONY_RES_CFG.get(rid, {})
+        return {"uid": "resource:%s" % rid, "id": rid, "kind": "resource",
+                "name": spec.get("name", rid), "count": int(count),
+                "price": 0, "category": "resource", "equipped": False,
+                "sellable": False, "action": "cargo"}
+
+    def inv_stacks(self, tab="all", sort="category"):
+        """只读适配器：把玩家背包里的殖民地资源与装备汇总成网格物品项。
+
+        船插属于舰船改装件，不算货物，不在背包中显示与出售。
+        """
         p = self.player
-        tab = self.INV_TABS[self.inv_tab][0]
-        if tab == "weapon":
-            return [(wid, weapon_display_name(wid), n)
-                    for wid, n in p.owned_weapons.items() if n > 0]
-        if tab == "hullmod":
-            return [(mid, HULLMOD_CFG[mid]["name"], 1)
-                    for mid in p.owned_hullmods if mid in HULLMOD_CFG]
-        if tab == "core":
-            return [(cid, AI_CORE_CFG[cid]["name"], n)
-                    for cid, n in self.ai_cores.items() if n > 0]
-        counts = {}
-        for iid in self.colony_items:
-            counts[iid] = counts.get(iid, 0) + 1
-        return [(iid, COLONY_ITEM_CFG[iid]["name"], n) for iid, n in counts.items()]
+        out = []
+        if tab in ("all", "resource"):
+            for rid in COLONY_RES_ORDER:
+                n = int(getattr(p, "resource_cargo", {}).get(rid, 0))
+                if n > 0:
+                    out.append(self._inv_resource_entry(rid, n))
+        if tab in ("all", "weapon"):
+            weapons, lpcs = [], []
+            for iid, n in p.owned_weapons.items():
+                if n <= 0:
+                    continue
+                if iid in LPC_SPEC:
+                    spec = LPC_SPEC.get(iid, {})
+                    lpcs.append(self._inv_make_entry(
+                        "lpc", iid, weapon_display_name(iid), n, spec.get("price", 0)))
+                else:
+                    spec = WEAPON_SPEC.get(iid, {})
+                    weapons.append(self._inv_make_entry(
+                        "weapon", iid, weapon_display_name(iid), n, spec.get("price", 0)))
+            out.extend(weapons)
+            out.extend(lpcs)
+        if tab in ("all", "core"):
+            for cid, n in self.ai_cores.items():
+                if n <= 0 or cid not in AI_CORE_CFG:
+                    continue
+                eq = any(getattr(c, "governor", None) == cid for c in self.colonies)
+                out.append(self._inv_make_entry(
+                    "core", cid, AI_CORE_CFG[cid]["name"], n, 0, eq))
+        if tab in ("all", "item"):
+            counts = {}
+            for iid in self.colony_items:
+                counts[iid] = counts.get(iid, 0) + 1
+            for iid, n in counts.items():
+                if iid not in COLONY_ITEM_CFG:
+                    continue
+                spec = COLONY_ITEM_CFG[iid]
+                out.append(self._inv_make_entry(
+                    "item", iid, spec.get("name", iid), n, 0))
+        if tab in ("all", "nuke"):
+            for nk, n in self.nuke_stock.items():
+                if n <= 0 or nk not in NUKE_CFG:
+                    continue
+                spec = NUKE_CFG[nk]
+                if spec.get("enemy_only"):
+                    continue
+                out.append(self._inv_make_entry(
+                    "nuke", nk, spec.get("name", nk), n, spec.get("price", 0)))
+        if sort == "name":
+            out.sort(key=lambda e: e["name"])
+        elif sort == "count":
+            out.sort(key=lambda e: -e["count"])
+        elif sort == "value":
+            out.sort(key=lambda e: -(e["price"] * e["count"]))
+        return out
+
+    def inv_entries(self):
+        return self.inv_stacks(self.INV_TABS[self.inv_tab][0],
+                               getattr(self, "inv_sort", "category"))
+
+    def inv_tab_counts(self):
+        return {i: len(self.inv_stacks(key, "category"))
+                for i, (key, _name) in enumerate(self.INV_TABS)}
 
     def inv_icon(self, entry, size=30):
-        tab = self.INV_TABS[self.inv_tab][0]
-        wid = entry[0]
-        if tab == "weapon":
-            return self.weapon_icon(wid, size)
-        if tab == "hullmod":
-            return self.hullmod_icon(wid, size)
-        if tab == "core":
-            spec = AI_CORE_CFG[wid]
-            return self._file_icon("cargo", spec["icon"], size)
-        spec = COLONY_ITEM_CFG[wid]
-        return self._file_icon("cargo", spec["icon"], size)
+        if not isinstance(entry, dict):
+            kind = self.INV_TABS[self.inv_tab][0]
+            entry = {"kind": kind, "id": entry[0], "name": str(entry[1])}
+        kind = entry["kind"]
+        iid = entry["id"]
+        if kind == "weapon":
+            return self.weapon_icon(iid, size)
+        if kind == "lpc":
+            return None
+        if kind in ("core", "item"):
+            spec = (AI_CORE_CFG if kind == "core" else COLONY_ITEM_CFG).get(iid, {})
+            icon = spec.get("icon")
+            return self._file_icon("cargo", icon, size) if icon else None
+        if kind == "resource":
+            return self.res_icon(iid, size)
+        if kind == "blueprint":
+            icon = SALVAGE_CFG["blueprints"].get(iid)
+            return self._file_icon("cargo", icon, size) if icon else None
+        return None
+
+    def inv_refund(self, entry):
+        if not entry.get("sellable"):
+            return 0
+        return max(1, int(entry.get("price", 0) * 0.4))
 
     def inv_detail(self, entry):
-        tab = self.INV_TABS[self.inv_tab][0]
-        key = entry[0]
-        if tab == "weapon":
-            c = WEAPON_CFG.get(key, {})
-            return [c.get("name", key), "",
-                    f"伤害 {c.get('damage', 0):.0f}   射程 {c.get('range', 0):.0f}",
-                    f"间隔 {c.get('cd', 0):.2f}s   幅能 {c.get('flux', 0):.1f}",
-                    f"类型 {c.get('dtype', 'energy')}",
-                    c.get("tags", ""), "", "在装配界面装到对应槽位。"]
-        if tab == "hullmod":
-            h = HULLMOD_CFG.get(key, {})
-            return [h.get("name", key), "",
-                    f"OP {h.get('op', 0)}   价格 {h.get('price', 0)} G",
-                    h.get("desc", ""), "",
-                    "装备中" if key in self.player.hullmods else "未装备",
-                    "右键 / Delete 出售（返还 40%）"]
-        if tab == "core":
-            s = AI_CORE_CFG[key]
-            return [s["name"], "", s["desc"], "",
-                    "在殖民地界面右键设施 → 任命为管理员。",
-                    "在背包按 Enter → 任命为殖民地总督。"]
-        s = COLONY_ITEM_CFG.get(key, {})
-        ind = COLONY_CFG["facilities"].get(s.get("industry", ""), {})
-        return [s.get("name", key), s.get("tech", ""), s.get("desc", ""), "",
-                "适用设施：" + ind.get("name", s.get("industry", "")),
-                "在殖民地界面右键该设施安装。"]
+        """左栏键值表：[(label, value)]。"""
+        kind = entry["kind"]
+        iid = entry["id"]
+        if kind == "weapon":
+            spec = WEAPON_SPEC.get(iid, {}) or {}
+            c = WEAPON_CFG.get(iid, {})
+            size = {0: "小", 1: "中", 2: "大"}.get(spec.get("size", -1), "?")
+            return [("类型", spec.get("type", "武器")),
+                    ("槽位", "%s · OP %s" % (size, spec.get("op", 0))),
+                    ("伤害", "%.0f" % c.get("damage", 0)),
+                    ("射程", "%.0f" % c.get("range", 0)),
+                    ("间隔", "%.2fs" % c.get("cd", 0)),
+                    ("幅能", "%.1f" % c.get("flux", 0)),
+                    ("出售返还", "%d G" % self.inv_refund(entry))]
+        if kind == "lpc":
+            spec = LPC_SPEC.get(iid, {})
+            cfg = LPC_CFG.get(iid, {})
+            role = {"fighter": "战斗机", "bomber": "轰炸机",
+                    "support": "支援机"}.get(cfg.get("role"), cfg.get("role", "?"))
+            return [("类型", "战机 · " + role),
+                    ("OP", spec.get("op", 0)),
+                    ("生命", "%.0f" % cfg.get("hp", 0)),
+                    ("速度", "%.0f" % cfg.get("speed", 0)),
+                    ("伤害", "%.1f" % cfg.get("damage", 0)),
+                    ("射程", "%.0f" % cfg.get("range", 0)),
+                    ("编队", cfg.get("wing", 0)),
+                    ("出售返还", "%d G" % self.inv_refund(entry))]
+        if kind == "core":
+            s = AI_CORE_CFG.get(iid, {})
+            return [("类型", "AI 核心"),
+                    ("数量", entry["count"]),
+                    ("设施产出", "+%d%%" % int(float(s.get("mult", 0.0)) * 100)),
+                    ("状态", "已任命总督" if entry.get("equipped") else "未任命")]
+        if kind == "item":
+            s = COLONY_ITEM_CFG.get(iid, {})
+            ind = COLONY_CFG["facilities"].get(s.get("industry", ""), {})
+            return [("类型", "殖民地物品"),
+                    ("科技", s.get("tech", "-")),
+                    ("适用设施", ind.get("name", s.get("industry", "-"))),
+                    ("数量", entry["count"])]
+        if kind == "resource":
+            return [("类型", "殖民地资源"),
+                    ("数量", entry["count"]),
+                    ("用途", "殖民地生产、贸易与人口供给"),
+                    ("存放", "玩家背包 / 殖民地背包")]
+        if kind == "blueprint":
+            node = RESEARCH_NODES.get(iid, {})
+            return [("类型", "蓝图"),
+                    ("研究项", node.get("name", iid)),
+                    ("状态", "已解锁" if iid in self.research_done else "未解锁")]
+        s = NUKE_CFG.get(iid, {})
+        return [("类型", "核武"),
+                ("数量", entry["count"]),
+                ("库存上限", s.get("limit", 0)),
+                ("爆炸半径", "%.0f" % s.get("radius", 0)),
+                ("核心伤害", "%.0f" % s.get("core_dmg", 0)),
+                ("准备时间", "%.1fs" % s.get("prepare", 0))]
 
-    def sell_inventory_item(self, entry):
-        """出售库存（武器 / 船插）：返还 40% 基础价。"""
-        tab = self.INV_TABS[self.inv_tab][0]
-        key = entry[0]
-        p = self.player
-        price = 0
-        if tab == "weapon":
-            n = p.owned_weapons.get(key, 0)
-            if n <= 0:
-                return
-            if n == 1:
-                del p.owned_weapons[key]
-            else:
-                p.owned_weapons[key] = n - 1
-            spec = WEAPON_SPEC.get(key) or LPC_SPEC.get(key) or {}
-            price = spec.get("price", 0)
-        elif tab == "hullmod":
-            if key not in p.owned_hullmods:
-                return
-            if key in p.hullmods:
-                self.toast = "// 请先在装配界面卸下该船插"; self.toast_timer = 1.6
-                self.play_ui("UI/ui_static01.ogg", 0.6, 0.1); return
-            p.owned_hullmods.remove(key)
-            price = HULLMOD_CFG.get(key, {}).get("price", 0)
-        else:
-            self.toast = "// 该分类的物品不能出售"; self.toast_timer = 1.4
+    def inv_desc(self, entry):
+        kind = entry["kind"]
+        iid = entry["id"]
+        if kind == "weapon":
+            return WEAPON_CFG.get(iid, {}).get("tags", "")
+        if kind == "lpc":
+            cfg = LPC_CFG.get(iid, {})
+            return "舰载机：在装配界面装入 LPC 槽位后编队出击。"
+        if kind == "core":
+            return AI_CORE_CFG.get(iid, {}).get("desc", "")
+        if kind == "item":
+            return COLONY_ITEM_CFG.get(iid, {}).get("desc", "")
+        if kind == "resource":
+            return "殖民地生产与贸易所需的资源，可在殖民地背包中存入或取出。"
+        if kind == "blueprint":
+            return "带走后直接解锁对应科研，无需再消耗研究时间。"
+        return "在核指挥面板（G）中选择发射；核武不可出售。"
+
+    def inv_totals(self):
+        entries = self.inv_stacks("all", "category")
+        kinds = len(entries)
+        pieces = sum(e["count"] for e in entries)
+        recycle = sum(self.inv_refund(e) * e["count"]
+                      for e in entries if e["sellable"])
+        return kinds, pieces, recycle
+
+    def inv_entry_by_uid(self, uid, entries=None):
+        entries = entries if entries is not None else self.inv_entries()
+        for idx, entry in enumerate(entries):
+            if entry["uid"] == uid:
+                return idx, entry
+        return -1, None
+
+    def inv_ensure_visible(self, n):
+        cols, rows = self.INV_GRID_COLS, self.INV_GRID_ROWS
+        total_rows = (n + cols - 1) // cols if n else 0
+        max_scroll = max(0, total_rows - rows)
+        self.inv_scroll = max(0, min(self.inv_scroll, max_scroll))
+        if n:
+            row = self.inv_sel // cols
+            if row < self.inv_scroll:
+                self.inv_scroll = row
+            elif row >= self.inv_scroll + rows:
+                self.inv_scroll = row - rows + 1
+
+    def inv_clamp(self):
+        entries = self.inv_entries()
+        self.inv_sel = max(0, min(self.inv_sel, max(0, len(entries) - 1)))
+        self.inv_ensure_visible(len(entries))
+        return entries
+
+    def inv_set_tab(self, idx):
+        self.inv_tab = idx % len(self.INV_TABS)
+        self.inv_sel = 0
+        self.inv_scroll = 0
+        self.inv_menu = None
+        self.inv_sort_menu = False
+        self.inv_confirm = None
+        self.inv_drag = None
+        self.inv_last_click = None
+
+    def inv_set_sort(self, key):
+        if key not in [k for k, _n in self.INV_SORTS]:
             return
-        refund = max(1, int(price * 0.4))
-        p.gold += refund
-        self.toast = "// 已出售：%s  +%d G" % (entry[1], refund)
-        self.toast_timer = 1.8
-        self.play_ui("UI/ui_button_pressed.ogg", 0.8, 0.05)
-        self.inv_sel = max(0, min(self.inv_sel, max(0, len(self.inv_entries()) - 1)))
+        self.inv_sort = key
+        self.inv_sel = 0
+        self.inv_scroll = 0
+        self.inv_sort_menu = False
+
+    def inv_cycle_sort(self):
+        keys = [k for k, _n in self.INV_SORTS]
+        idx = keys.index(getattr(self, "inv_sort", "category"))
+        self.inv_set_sort(keys[(idx + 1) % len(keys)])
+
+    def inv_move_sel(self, delta):
+        entries = self.inv_entries()
+        n = len(entries)
+        if n <= 0:
+            return
+        self.inv_sel = max(0, min(n - 1, self.inv_sel + delta))
+        self.inv_ensure_visible(n)
+
+    def inv_set_sel(self, idx):
+        entries = self.inv_entries()
+        n = len(entries)
+        if n <= 0:
+            return
+        self.inv_sel = max(0, min(n - 1, idx))
+        self.inv_ensure_visible(n)
+
+    def inv_primary_action(self, entry):
+        kind = entry["kind"]
+        if kind in ("weapon", "lpc"):
+            self.close_inventory()
+            self.open_refit()
+        elif kind == "core":
+            self.assign_governor(entry["id"])
+            self.inv_clamp()
+        elif kind == "item":
+            self.close_inventory()
+            self.open_colony()
+        elif kind == "nuke":
+            self.close_inventory()
+            self.open_nuke_panel()
+        elif kind == "resource":
+            self.close_inventory()
+            self.open_colony_cargo(focus_rid=entry["id"])
+
+    def inv_sell(self, entry, count=1):
+        """出售 1..count 件，返还 40% 基础价并直接入账。"""
+        p = self.player
+        kind = entry["kind"]
+        iid = entry["id"]
+        count = max(1, int(count))
+        if kind in ("weapon", "lpc"):
+            have = p.owned_weapons.get(iid, 0)
+            if have <= 0:
+                return False, 0, "库存不足"
+            n = min(count, have)
+            per = max(1, int(entry.get("price", 0) * 0.4))
+            left = have - n
+            if left <= 0:
+                p.owned_weapons.pop(iid, None)
+            else:
+                p.owned_weapons[iid] = left
+            refund = per * n
+            p.gold += refund
+            return True, refund, None
+        return False, 0, "该分类的物品不能出售"
+
+    def inv_discard(self, entry, count=1):
+        p = self.player
+        kind = entry["kind"]
+        iid = entry["id"]
+        count = max(1, int(count))
+        if kind in ("weapon", "lpc"):
+            have = p.owned_weapons.get(iid, 0)
+            if have <= 0:
+                return False, 0, "库存不足"
+            n = min(count, have)
+            left = have - n
+            if left <= 0:
+                p.owned_weapons.pop(iid, None)
+            else:
+                p.owned_weapons[iid] = left
+            return True, n, None
+        return False, 0, "该分类的物品不能丢弃"
+
+    def _inv_after_mutation(self, ok, entry, count, verb):
+        if ok:
+            self.toast = "// 已%s：%s ×%d" % (verb, entry["name"], count)
+            if verb == "出售":
+                self.toast = "// 已出售：%s  +%d G" % (entry["name"], count)
+            self.toast_timer = 1.8
+            self.play_ui("UI/ui_button_pressed.ogg", 0.8, 0.05)
+            self.inv_clamp()
+        else:
+            self.toast = "// " + str(count)
+            self.toast_timer = 1.6
+            self.play_ui("UI/ui_static01.ogg", 0.6, 0.1)
+
+    def inv_request_sell(self, entry, count=None):
+        if entry is None:
+            return False
+        if not entry.get("sellable"):
+            self.toast = "// 该分类的物品不能出售"
+            self.toast_timer = 1.4
+            return False
+        if count is None:
+            count = 1
+        count = max(1, min(int(count), int(entry.get("count", 1))))
+        total = self.inv_refund(entry) * count
+        if count > 1 or total >= 1000:
+            self.inv_confirm = {
+                "action": "sell", "uid": entry["uid"], "count": count,
+                "label": "出售 %s ×%d？  +%d G" % (entry["name"], count, total)}
+            self.inv_menu = None
+            return False
+        ok, refund, reason = self.inv_sell(entry, count)
+        self._inv_after_mutation(ok, entry, refund if ok else reason, "出售")
+        return ok
+
+    def inv_request_discard(self, entry, count=None):
+        if entry is None:
+            return False
+        if not entry.get("sellable"):
+            self.toast = "// 该分类的物品不能丢弃"
+            self.toast_timer = 1.4
+            return False
+        if count is None:
+            count = 1
+        count = max(1, min(int(count), int(entry.get("count", 1))))
+        if count > 1 or entry.get("price", 0) >= 1000:
+            self.inv_confirm = {
+                "action": "discard", "uid": entry["uid"], "count": count,
+                "label": "丢弃 %s ×%d（无返还）？" % (entry["name"], count)}
+            self.inv_menu = None
+            return False
+        ok, n, reason = self.inv_discard(entry, count)
+        self._inv_after_mutation(ok, entry, n if ok else reason, "丢弃")
+        return ok
+
+    def inv_do_confirm(self):
+        c = self.inv_confirm
+        self.inv_confirm = None
+        if not c:
+            return
+        _idx, entry = self.inv_entry_by_uid(c["uid"])
+        if entry is None:
+            return
+        if c["action"] == "sell":
+            ok, refund, reason = self.inv_sell(entry, c["count"])
+            self._inv_after_mutation(ok, entry, refund if ok else reason, "出售")
+        else:
+            ok, n, reason = self.inv_discard(entry, c["count"])
+            self._inv_after_mutation(ok, entry, n if ok else reason, "丢弃")
+
+    def inv_build_menu(self, entry):
+        kind = entry["kind"]
+        items = []
+        if kind in ("weapon", "lpc"):
+            per = self.inv_refund(entry)
+            items += [
+                {"key": "refit", "label": "去装配", "enabled": True},
+                {"key": "sell1", "label": "出售 ×1  +%d G" % per, "enabled": True},
+                {"key": "sellall",
+                 "label": "全部出售  +%d G" % (per * entry["count"]),
+                 "enabled": True},
+                {"key": "discard", "label": "丢弃（无返还）", "enabled": True},
+            ]
+        elif kind == "core":
+            items += [
+                {"key": "governor", "label": "任命为总督", "enabled": True},
+                {"key": "colony", "label": "去殖民地安装", "enabled": True},
+            ]
+        elif kind == "item":
+            items.append({"key": "colony", "label": "去殖民地安装", "enabled": True})
+        elif kind == "nuke":
+            items.append({"key": "nuke", "label": "打开核指挥", "enabled": True})
+        elif kind == "resource":
+            items.append({"key": "cargo", "label": "打开殖民地背包", "enabled": True})
+            items.append({"key": "deposit_all",
+                          "label": "全部存入最近殖民地", "enabled": True})
+        return items
+
+    def inv_menu_move(self, delta):
+        menu = self.inv_menu
+        if not menu or not menu.get("items"):
+            return
+        n = len(menu["items"])
+        sel = menu.get("sel", 0)
+        for _ in range(n):
+            sel = (sel + delta) % n
+            if menu["items"][sel].get("enabled"):
+                break
+        menu["sel"] = sel
+
+    def inv_menu_execute(self, key):
+        menu = self.inv_menu
+        self.inv_menu = None
+        if not menu:
+            return
+        idx, entry = self.inv_entry_by_uid(menu["uid"])
+        if entry is None:
+            return
+        if key in ("refit", "governor", "colony", "nuke", "cargo"):
+            self.inv_primary_action(entry)
+        elif key == "deposit_all":
+            self._inv_deposit_resource_all(entry["id"])
+        elif key == "sell1":
+            self.inv_request_sell(entry, 1)
+        elif key == "sellall":
+            self.inv_request_sell(entry, entry["count"])
+        elif key == "discard":
+            self.inv_request_discard(entry, entry["count"])
+
+    def inv_scroll_to(self, mouse_y):
+        track = self.inv_scroll_track_rect
+        thumb_h = self.inv_scroll_thumb_rect.height
+        if track.height <= 0:
+            return
+        entries = self.inv_entries()
+        total_rows = (len(entries) + self.INV_GRID_COLS - 1) // self.INV_GRID_COLS
+        max_scroll = max(0, total_rows - self.INV_GRID_ROWS)
+        if max_scroll <= 0:
+            self.inv_scroll = 0
+            return
+        span = track.height - thumb_h
+        if span <= 0:
+            self.inv_scroll = max_scroll if mouse_y >= track.centery else 0
+        else:
+            frac = clamp((mouse_y - thumb_h / 2.0 - track.top) / span, 0.0, 1.0)
+            self.inv_scroll = int(round(frac * max_scroll))
 
     def _handle_inventory_event(self, event):
         entries = self.inv_entries()
-        n = max(1, len(entries))
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_ESCAPE, pygame.K_i):
+            key = event.key
+            if self.inv_confirm:
+                if key == pygame.K_ESCAPE:
+                    self.inv_confirm = None
+                elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                    self.inv_do_confirm()
+                return True
+            if self.inv_sort_menu:
+                n = len(self.INV_SORTS)
+                if key == pygame.K_ESCAPE:
+                    self.inv_sort_menu = False
+                elif key in (pygame.K_UP, pygame.K_w):
+                    self.inv_sort_menu_sel = (self.inv_sort_menu_sel - 1) % n
+                elif key in (pygame.K_DOWN, pygame.K_s):
+                    self.inv_sort_menu_sel = (self.inv_sort_menu_sel + 1) % n
+                elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                    self.inv_set_sort(self.INV_SORTS[self.inv_sort_menu_sel][0])
+                return True
+            if self.inv_menu:
+                if key == pygame.K_ESCAPE:
+                    self.inv_menu = None
+                elif key in (pygame.K_UP, pygame.K_w):
+                    self.inv_menu_move(-1)
+                elif key in (pygame.K_DOWN, pygame.K_s):
+                    self.inv_menu_move(1)
+                elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                    items = self.inv_menu.get("items", [])
+                    sel = self.inv_menu.get("sel", 0)
+                    if 0 <= sel < len(items) and items[sel].get("enabled"):
+                        self.inv_menu_execute(items[sel]["key"])
+                return True
+            if key in (pygame.K_ESCAPE, pygame.K_i):
                 self.close_inventory()
-            elif event.key in (pygame.K_UP, pygame.K_w):
-                self.inv_sel = max(0, self.inv_sel - 1)
-            elif event.key in (pygame.K_DOWN, pygame.K_s):
-                self.inv_sel = min(n - 1, self.inv_sel + 1)
-            elif event.key in (pygame.K_LEFT, pygame.K_q):
-                self.inv_tab = (self.inv_tab - 1) % len(self.INV_TABS)
-                self.inv_sel = 0
-            elif event.key in (pygame.K_RIGHT, pygame.K_e):
-                self.inv_tab = (self.inv_tab + 1) % len(self.INV_TABS)
-                self.inv_sel = 0
-            elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
-                if entries and self.INV_TABS[self.inv_tab][0] == "core":
-                    self.assign_governor(entries[self.inv_sel][0])
-            elif event.key == pygame.K_DELETE and entries:
-                self.sell_inventory_item(entries[self.inv_sel])
-        elif event.type == pygame.MOUSEWHEEL:
-            self.inv_scroll = max(0, self.inv_scroll - event.y)
-        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
-            # 右键出售
-            for idx, rect in getattr(self, "inv_rects", []):
-                if rect.collidepoint(event.pos):
-                    self.inv_sel = idx
-                    if self.inv_tab < 2:
-                        self.sell_inventory_item(entries[idx])
-                    break
-        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            for idx, rect in getattr(self, "inv_rects", []):
-                if rect.collidepoint(event.pos):
-                    self.inv_sel = idx
-                    if self.INV_TABS[self.inv_tab][0] == "core":
-                        self.assign_governor(entries[idx][0])
-                    break
-            for i, rect in enumerate(getattr(self, "inv_tab_rects", [])):
-                if rect.collidepoint(event.pos):
-                    self.inv_tab = i; self.inv_sel = 0
-                    break
-            if self.inv_close_rect.collidepoint(event.pos):
-                self.close_inventory()
+            elif key in (pygame.K_1, pygame.K_2, pygame.K_3,
+                         pygame.K_4, pygame.K_5, pygame.K_6):
+                self.inv_set_tab(key - pygame.K_1)
+            elif key == pygame.K_q:
+                self.inv_set_tab((self.inv_tab - 1) % len(self.INV_TABS))
+            elif key == pygame.K_e:
+                self.inv_set_tab((self.inv_tab + 1) % len(self.INV_TABS))
+            elif key in (pygame.K_UP, pygame.K_w):
+                self.inv_move_sel(-self.INV_GRID_COLS)
+            elif key in (pygame.K_DOWN, pygame.K_s):
+                self.inv_move_sel(self.INV_GRID_COLS)
+            elif key in (pygame.K_LEFT, pygame.K_a):
+                self.inv_move_sel(-1)
+            elif key in (pygame.K_RIGHT, pygame.K_d):
+                self.inv_move_sel(1)
+            elif key == pygame.K_HOME:
+                self.inv_set_sel(0)
+            elif key == pygame.K_END:
+                self.inv_set_sel(len(entries) - 1)
+            elif key == pygame.K_PAGEUP:
+                self.inv_move_sel(-self.INV_GRID_COLS * self.INV_GRID_ROWS)
+            elif key == pygame.K_PAGEDOWN:
+                self.inv_move_sel(self.INV_GRID_COLS * self.INV_GRID_ROWS)
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                if entries:
+                    self.inv_primary_action(entries[self.inv_sel])
+            elif key == pygame.K_DELETE:
+                if entries:
+                    self.inv_request_sell(entries[self.inv_sel], 1)
+            elif key == pygame.K_f:
+                self.inv_cycle_sort()
+            return True
+
+        if event.type == pygame.MOUSEWHEEL:
+            if self.inv_confirm or self.inv_menu or self.inv_sort_menu:
+                return True
+            total_rows = (len(entries) + self.INV_GRID_COLS - 1) // self.INV_GRID_COLS
+            max_scroll = max(0, total_rows - self.INV_GRID_ROWS)
+            self.inv_scroll = max(0, min(max_scroll, self.inv_scroll - event.y))
+            return True
+
+        if event.type == pygame.MOUSEMOTION:
+            if self.inv_drag:
+                self.inv_drag["pos"] = event.pos
+                dx = event.pos[0] - self.inv_drag["start"][0]
+                dy = event.pos[1] - self.inv_drag["start"][1]
+                if dx * dx + dy * dy > 36:
+                    self.inv_drag["active"] = True
+            if self.inv_scroll_drag:
+                self.inv_scroll_to(event.pos[1])
+            return True
+
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            pos = event.pos
+            if event.button == 1:
+                if self.inv_confirm:
+                    for key, rect in getattr(self, "inv_confirm_rects", []):
+                        if rect.collidepoint(pos):
+                            if key == "ok":
+                                self.inv_do_confirm()
+                            else:
+                                self.inv_confirm = None
+                            return True
+                    self.inv_confirm = None
+                    return True
+                if self.inv_sort_menu:
+                    for key, rect in getattr(self, "inv_sort_rects", []):
+                        if rect.collidepoint(pos):
+                            self.inv_set_sort(key)
+                            return True
+                    self.inv_sort_menu = False
+                if self.inv_menu:
+                    for key, rect, enabled in getattr(self, "inv_menu_rects", []):
+                        if rect.collidepoint(pos):
+                            if enabled:
+                                self.inv_menu_execute(key)
+                            return True
+                    self.inv_menu = None
+                if self.inv_close_rect.collidepoint(pos):
+                    self.close_inventory()
+                    return True
+                for i, rect in enumerate(getattr(self, "inv_tab_rects", [])):
+                    if rect.collidepoint(pos):
+                        self.inv_set_tab(i)
+                        return True
+                if self.inv_sort_rect.collidepoint(pos):
+                    self.inv_sort_menu = not self.inv_sort_menu
+                    self.inv_menu = None
+                    keys = [k for k, _n in self.INV_SORTS]
+                    self.inv_sort_menu_sel = keys.index(
+                        getattr(self, "inv_sort", "category"))
+                    return True
+                if entries and self.inv_action_rect.collidepoint(pos):
+                    self.inv_primary_action(entries[self.inv_sel])
+                    return True
+                if (self.inv_scroll_track_rect.collidepoint(pos)
+                        or self.inv_scroll_thumb_rect.collidepoint(pos)):
+                    self.inv_scroll_drag = True
+                    self.inv_scroll_to(pos[1])
+                    return True
+                for idx, uid, rect in getattr(self, "inv_rects", []):
+                    if rect.collidepoint(pos) and idx < len(entries) \
+                            and entries[idx]["uid"] == uid:
+                        entry = entries[idx]
+                        self.inv_sel = idx
+                        self.inv_menu = None
+                        if entry.get("sellable"):
+                            self.inv_drag = {"uid": uid, "start": pos,
+                                             "pos": pos, "active": False}
+                        else:
+                            self.inv_drag = None
+                        now = pygame.time.get_ticks()
+                        last = getattr(self, "inv_last_click", None)
+                        if last and last[0] == uid and now - last[1] <= 350:
+                            self.inv_last_click = None
+                            self.inv_drag = None
+                            self.inv_primary_action(entry)
+                        else:
+                            self.inv_last_click = (uid, now)
+                        self.ui_hover(("inv", uid))
+                        return True
+            elif event.button == 3:
+                if self.inv_confirm:
+                    self.inv_confirm = None
+                    return True
+                if self.inv_sort_menu:
+                    self.inv_sort_menu = False
+                    return True
+                if self.inv_menu:
+                    self.inv_menu = None
+                    return True
+                for idx, uid, rect in getattr(self, "inv_rects", []):
+                    if rect.collidepoint(pos) and idx < len(entries) \
+                            and entries[idx]["uid"] == uid:
+                        entry = entries[idx]
+                        self.inv_sel = idx
+                        self.inv_sort_menu = False
+                        self.inv_menu = {
+                            "uid": uid, "pos": pos,
+                            "items": self.inv_build_menu(entry), "sel": 0}
+                        self.inv_drag = None
+                        return True
+                return True
+            return True
+
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            drag = self.inv_drag
+            self.inv_drag = None
+            self.inv_scroll_drag = False
+            if drag and drag.get("active"):
+                _idx, entry = self.inv_entry_by_uid(drag["uid"])
+                if entry is not None and self.inv_drop_rect.collidepoint(event.pos):
+                    if entry.get("sellable"):
+                        self.inv_request_sell(entry, entry["count"])
+                    else:
+                        self.toast = "// 该分类的物品不能出售"
+                        self.toast_timer = 1.4
+            return True
         return True
 
     def assign_governor(self, cid, c=None):
@@ -17433,77 +23740,381 @@ class Game:
         self.toast = "// 已卸任：" + AI_CORE_CFG[cid]["name"]; self.toast_timer = 1.8
         return True
 
+    def _inv_draw_fallback(self, surf, entry, rect):
+        """缺图物品的占位徽标：图标格内居中绘制，避免空白。"""
+        kcol = TUI["inactive"]
+        cx, cy = rect.centerx, rect.centery - 2
+        glyph = {"lpc": "战", "nuke": "核"}.get(entry.get("kind"))
+        if entry.get("kind") == "nuke":
+            pygame.draw.circle(surf, shade(kcol, 0.45), (cx, cy), 21)
+            pygame.draw.circle(surf, kcol, (cx, cy), 21, 2)
+            draw_text(surf, glyph, FONT_M, VISUAL["bg"], cx, cy, center=True)
+        else:
+            r = pygame.Rect(cx - 23, cy - 23, 46, 46)
+            pygame.draw.rect(surf, TUI["panel_hi"], r, border_radius=5)
+            pygame.draw.rect(surf, shade(kcol, 0.7), r, 1, border_radius=5)
+            name = str(entry.get("name", "?"))
+            if glyph is None:
+                glyph = name[:1] if name else "?"
+            draw_text(surf, glyph, FONT_M, kcol, cx, cy, center=True)
+
+    def _inv_draw_empty(self, surf, rect, tab):
+        cy = rect.centery
+        frame = pygame.Rect(rect.centerx - 32, cy - 92, 64, 64)
+        pygame.draw.rect(surf, TUI["panel"], frame, border_radius=6)
+        pygame.draw.rect(surf, TUI["line"], frame, 1, border_radius=6)
+        draw_text(surf, "?", FONT_L, TUI["subtle"], frame.centerx,
+                  frame.centery, center=True)
+        draw_text(surf, "这里还空着", FONT_M, VISUAL["accent_lt"],
+                  rect.centerx, cy - 4, center=True)
+        hint = {
+            "all": "去生产终端购买装备，或在战斗中拾取战利品。",
+            "weapon": "在商店购买武器和舰载机，或从敌人处缴获。",
+            "core": "击败敌人或探索遗迹，有机会获得 AI 核心。",
+            "item": "调查殖民地遗址或击毁移动工厂，可获得殖民地物品。",
+            "nuke": "在战略商店购买核弹，或在核指挥面板补给。",
+        }.get(tab, "暂时没有物品。")
+        lines = wrap_text_px(hint, FONT_SMALL, min(420, rect.width - 40))
+        yy = cy + 28
+        for line in lines[:3]:
+            draw_text(surf, line, FONT_SMALL, TUI["subtle"],
+                      rect.centerx, yy, center=True)
+            yy += 18
+
+    def _inv_draw_detail(self, surf, left, entry, mouse):
+        x0 = left.x + 16
+        y0 = left.y + 12
+        kcol = TUI["inactive"]
+        frame = pygame.Rect(x0, y0, 104, 104)
+        pygame.draw.rect(surf, TUI["panel_hi"], frame)
+        pygame.draw.rect(surf, TUI["line"], frame, 1)
+        icon = self.inv_icon(entry, 84)
+        if icon:
+            surf.blit(icon, icon.get_rect(center=frame.center))
+        else:
+            self._inv_draw_fallback(surf, entry, frame)
+
+        y = frame.bottom + 10
+        name = ui_fit_text(FONT_M, entry["name"], left.width - 32)
+        draw_text(surf, name, FONT_M, VISUAL["text"], x0, y)
+        y += 30
+
+        chips = [(self.INV_KIND_LABEL.get(entry["kind"], entry["kind"]), kcol)]
+        if entry.get("equipped") and entry["kind"] == "core":
+            chips.append(("已任命", VISUAL["green"]))
+        cx = x0
+        for text, col in chips:
+            w = ui_text_w(FONT_SMALL, text) + 12
+            chip = pygame.Rect(cx, y, w, 18)
+            pygame.draw.rect(surf, TUI["panel_hi"], chip)
+            pygame.draw.rect(surf, shade(col, 0.65), chip, 1)
+            draw_text(surf, text, FONT_SMALL, col, chip.centerx,
+                      chip.centery, center=True)
+            cx += w + 6
+        y += 26
+
+        pygame.draw.line(surf, TUI["line"], (x0, y),
+                         (left.right - 16, y), 1)
+        y += 8
+        for label, value in self.inv_detail(entry)[:8]:
+            draw_text(surf, label, FONT_SMALL, TUI["subtle"], x0, y)
+            vtxt = ui_fit_text(FONT_SMALL, str(value), left.width - 110)
+            ui_text_right(surf, vtxt, FONT_SMALL, VISUAL["text"],
+                          left.right - 16, y)
+            y += 20
+
+        btn = pygame.Rect(left.x + 20, left.bottom - 46,
+                          left.width - 40, 34)
+        self.inv_action_rect = btn
+        desc = self.inv_desc(entry)
+        max_lines = max(1, (btn.top - y - 6) // 16)
+        lines = wrap_text_px(desc, FONT_SMALL, left.width - 32) if desc else []
+        for line in lines[:max_lines]:
+            draw_text(surf, line, FONT_SMALL, TUI["inactive"], x0, y)
+            y += 16
+
+        hover = btn.collidepoint(mouse)
+        pygame.draw.rect(surf, TUI["selected"] if hover else TUI["panel_hi"], btn)
+        pygame.draw.rect(surf, VISUAL["accent"] if hover
+                         else shade(VISUAL["accent"], 0.6), btn, 1)
+        label = self.INV_ACTION_LABEL.get(entry.get("action"), "使用")
+        draw_text(surf, label, FONT_S,
+                  VISUAL["accent_lt"] if hover else VISUAL["accent"],
+                  btn.centerx, btn.centery, center=True)
+
     def draw_inventory(self, surf):
-        o = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA); o.fill((0, 0, 0, 205)); surf.blit(o, (0, 0))
-        panel = pygame.Rect(90, 70, WIDTH - 180, HEIGHT - 140)
+        o = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        o.fill((0, 0, 0, 205))
+        surf.blit(o, (0, 0))
+        panel = pygame.Rect(40, 30, WIDTH - 80, HEIGHT - 60)
         tui_panel(surf, panel, "INVENTORY // 背包")
-        draw_text(surf, "I N V E N T O R Y", FONT_MONO_L, VISUAL["accent"],
-                  panel.centerx, panel.top + 22, center=True)
-        self.inv_close_rect = pygame.Rect(panel.right - 40, panel.top + 12, 28, 28)
-        pygame.draw.rect(surf, TUI["panel_hi"], self.inv_close_rect)
-        pygame.draw.rect(surf, VISUAL["accent"], self.inv_close_rect, 1)
-        draw_text(surf, "X", FONT_MONO, VISUAL["accent"], self.inv_close_rect.centerx,
-                  self.inv_close_rect.centery, center=True)
         mouse = pygame.mouse.get_pos()
+
+        # 关闭按钮
+        self.inv_close_rect = pygame.Rect(panel.right - 44, panel.top + 9, 28, 28)
+        hover = self.inv_close_rect.collidepoint(mouse)
+        pygame.draw.rect(surf, TUI["panel_hi"], self.inv_close_rect)
+        pygame.draw.rect(surf, VISUAL["accent"] if hover else TUI["line"],
+                         self.inv_close_rect, 1)
+        draw_text(surf, "X", FONT_MONO, VISUAL["accent"],
+                  self.inv_close_rect.centerx, self.inv_close_rect.centery,
+                  center=True)
+
+        tab_y = panel.top + 48
+        content_top = panel.top + 90
+        bottom_top = panel.bottom - 56
+        content_h = bottom_top - content_top - 10
+
+        # 分类页签
+        counts = self.inv_tab_counts()
         self.inv_tab_rects = []
         tx = panel.left + 24
         for i, (key, name) in enumerate(self.INV_TABS):
-            rect = pygame.Rect(tx, panel.top + 54, 130, 26)
+            rect = pygame.Rect(tx, tab_y, 132, 30)
             self.inv_tab_rects.append(rect)
             sel = (i == self.inv_tab)
             if sel:
                 pygame.draw.rect(surf, VISUAL["accent"], rect)
                 col = VISUAL["bg"]
             else:
+                pygame.draw.rect(surf, TUI["panel"], rect)
                 pygame.draw.rect(surf, shade(VISUAL["accent"], 0.4), rect, 1)
                 col = TUI["inactive"]
-            draw_text(surf, name, FONT_S, col, rect.centerx, rect.centery - 7, center=True)
+            label = "[%d] %s %d" % (i + 1, name, counts.get(i, 0))
+            draw_text(surf, ui_fit_text(FONT_S, label, rect.width - 10),
+                      FONT_S, col, rect.centerx, rect.centery, center=True)
             if rect.collidepoint(mouse):
                 self.ui_hover(("inv_tab", i))
             tx += 138
+
+        # 排序按钮
+        self.inv_sort_rect = pygame.Rect(panel.right - 24 - 132, tab_y, 132, 30)
+        hover = self.inv_sort_rect.collidepoint(mouse) or self.inv_sort_menu
+        pygame.draw.rect(surf, TUI["panel_hi"] if hover else TUI["panel"],
+                         self.inv_sort_rect)
+        pygame.draw.rect(surf, VISUAL["accent"] if hover
+                         else shade(VISUAL["accent"], 0.5),
+                         self.inv_sort_rect, 1)
+        sort_name = dict(self.INV_SORTS).get(
+            getattr(self, "inv_sort", "category"), "类别")
+        draw_text(surf, "排序: %s (F)" % sort_name, FONT_S,
+                  VISUAL["accent_lt"] if hover else TUI["inactive"],
+                  self.inv_sort_rect.centerx, self.inv_sort_rect.centery,
+                  center=True)
+
         entries = self.inv_entries()
-        left = pygame.Rect(panel.left + 24, panel.top + 92, 520, panel.height - 140)
-        right = pygame.Rect(left.right + 14, left.top, panel.right - 24 - (left.right + 14), left.height)
-        pygame.draw.rect(surf, TUI["panel"], left); pygame.draw.rect(surf, TUI["line"], left, 1)
-        pygame.draw.rect(surf, TUI["panel"], right); pygame.draw.rect(surf, TUI["line"], right, 1)
-        self.inv_rects = []
-        row_h = 42
-        visible = max(1, (left.height - 10) // row_h)
         self.inv_sel = max(0, min(self.inv_sel, max(0, len(entries) - 1)))
-        if self.inv_sel < self.inv_scroll:
-            self.inv_scroll = self.inv_sel
-        elif self.inv_sel >= self.inv_scroll + visible:
-            self.inv_scroll = self.inv_sel - visible + 1
-        clip = surf.get_clip(); surf.set_clip(left)
-        y = left.top + 6 - self.inv_scroll * row_h
-        for idx, entry in enumerate(entries):
-            rect = pygame.Rect(left.x + 6, y, left.width - 12, row_h - 4)
-            self.inv_rects.append((idx, rect))
-            sel = (idx == self.inv_sel)
-            if sel:
-                pygame.draw.rect(surf, TUI["selected"], rect)
-                pygame.draw.rect(surf, VISUAL["accent"], rect, 1)
-            icon = self.inv_icon(entry, 28)
-            if icon:
-                surf.blit(icon, (rect.x + 6, rect.y + 5))
-            draw_text(surf, entry[1], FONT_S, VISUAL["text"], rect.x + 44, rect.y + 4)
-            draw_text(surf, f"x{entry[2]}", FONT_MONO, VISUAL["accent_lt"],
-                      rect.right - 42, rect.y + 10, center=True)
-            if rect.collidepoint(mouse):
-                self.ui_hover(("inv", idx))
-            y += row_h
-        surf.set_clip(clip)
+        self.inv_ensure_visible(len(entries))
+        tab = self.INV_TABS[self.inv_tab][0]
+
+        left = pygame.Rect(panel.left + 24, content_top, 280, content_h)
+        self.inv_detail_rect = left
+        pygame.draw.rect(surf, TUI["panel"], left)
+        pygame.draw.rect(surf, TUI["line"], left, 1)
+        self.inv_action_rect = pygame.Rect(0, 0, 0, 0)
         if entries:
-            dy = right.top + 14
-            for line in self.inv_detail(entries[self.inv_sel]):
-                draw_text(surf, str(line), FONT_S if dy < right.top + 44 else FONT_SMALL,
-                          VISUAL["text"] if dy < right.top + 44 else TUI["inactive"],
-                          right.x + 14, dy)
-                dy += 22 if dy < right.top + 44 else 17
+            self._inv_draw_detail(surf, left, entries[self.inv_sel], mouse)
         else:
-            draw_text(surf, "（空）", FONT_S, TUI["subtle"], right.centerx, right.centery, center=True)
-        draw_text(surf, "↑↓ 选择   ←→ 分类   Enter 任命总督   右键/Delete 出售   I/ESC 关闭",
-                  FONT_MONO_S, TUI["subtle"], panel.centerx, panel.bottom - 22, center=True)
+            draw_text(surf, "← 从网格中选择一件物品", FONT_S, TUI["subtle"],
+                      left.centerx, left.centery, center=True)
+
+        # 网格视口
+        cols, rows = self.INV_GRID_COLS, self.INV_GRID_ROWS
+        cell, gap = self.INV_CELL, self.INV_GAP
+        grid_x = left.right + 16
+        grid_y = content_top + 8
+        grid = pygame.Rect(grid_x, grid_y,
+                           cols * cell + (cols - 1) * gap,
+                           rows * cell + (rows - 1) * gap)
+        self.inv_grid_rect = grid
+        total_rows = (len(entries) + cols - 1) // cols if entries else 0
+        max_scroll = max(0, total_rows - rows)
+        self.inv_scroll = max(0, min(self.inv_scroll, max_scroll))
+
+        self.inv_rects = []
+        clip = surf.get_clip()
+        surf.set_clip(grid)
+        for idx, entry in enumerate(entries):
+            row, col = divmod(idx, cols)
+            if row < self.inv_scroll or row >= self.inv_scroll + rows:
+                continue
+            rect = pygame.Rect(grid_x + col * (cell + gap),
+                               grid_y + (row - self.inv_scroll) * (cell + gap),
+                               cell, cell)
+            self.inv_rects.append((idx, entry["uid"], rect))
+            sel = (idx == self.inv_sel)
+            hover = rect.collidepoint(mouse)
+            bg = TUI["selected"] if sel else (TUI["panel_hi"] if hover
+                                             else TUI["panel"])
+            pygame.draw.rect(surf, bg, rect)
+            pygame.draw.rect(surf, VISUAL["accent"] if sel else TUI["line"],
+                             rect, 1)
+            icon = self.inv_icon(entry, 52)
+            if icon:
+                surf.blit(icon, icon.get_rect(center=rect.center))
+            else:
+                self._inv_draw_fallback(surf, entry, rect)
+            cnt = "×%d" % entry["count"]
+            cw = ui_text_w(FONT_MONO_S, cnt)
+            draw_text(surf, cnt, FONT_MONO_S, VISUAL["accent_lt"],
+                      rect.right - 6 - cw, rect.y + 4, shadow=True)
+            if entry.get("equipped") and entry["kind"] == "core":
+                draw_text(surf, "任", FONT_SMALL, TUI["inactive"],
+                          rect.x + 8, rect.bottom - 18, shadow=True)
+            if hover:
+                self.ui_hover(("inv", entry["uid"]))
+        surf.set_clip(clip)
+
+        if not entries:
+            self._inv_draw_empty(surf, grid, tab)
+
+        # 滚动条
+        self.inv_scroll_track_rect = pygame.Rect(grid.right + 10, grid_y, 6,
+                                                 grid.height)
+        self.inv_scroll_thumb_rect = pygame.Rect(0, 0, 0, 0)
+        if total_rows > rows:
+            track = self.inv_scroll_track_rect
+            pygame.draw.rect(surf, TUI["panel_hi"], track)
+            thumb_h = max(24, int(track.height * rows / total_rows))
+            ty = track.top + int((track.height - thumb_h)
+                                 * (self.inv_scroll / max_scroll))
+            thumb = pygame.Rect(track.x, ty, track.width, thumb_h)
+            self.inv_scroll_thumb_rect = thumb
+            pygame.draw.rect(surf, VISUAL["accent"], thumb)
+
+        # 底栏
+        pygame.draw.line(surf, TUI["line"], (panel.left + 24, bottom_top),
+                         (panel.right - 24, bottom_top), 1)
+        kinds, pieces, recycle = self.inv_totals()
+        stats = "共 %d 种 · %d 件 · 可回收 %d G" % (kinds, pieces, recycle)
+        draw_text(surf, stats, FONT_MONO_S, TUI["inactive"],
+                  panel.left + 24, bottom_top + 18)
+
+        drop = pygame.Rect(panel.centerx - 130, bottom_top + 10, 260, 36)
+        self.inv_drop_rect = drop
+        dragging = bool(self.inv_drag and self.inv_drag.get("active"))
+        drag_entry = None
+        if dragging:
+            _i, drag_entry = self.inv_entry_by_uid(self.inv_drag["uid"])
+        if dragging and drag_entry is not None and drag_entry.get("sellable"):
+            label = "出售 ×%d  +%d G" % (
+                drag_entry["count"],
+                self.inv_refund(drag_entry) * drag_entry["count"])
+            active = drop.collidepoint(mouse)
+            fill = TUI["selected"] if active else TUI["panel_hi"]
+            border = VISUAL["accent"]
+            col = VISUAL["accent_lt"]
+        elif dragging:
+            label = "该物品不能出售"
+            fill = TUI["panel"]
+            border = VISUAL["red"]
+            col = VISUAL["red"]
+        else:
+            label = "拖到此处出售 · 返还 40%"
+            fill = TUI["panel_hi"] if drop.collidepoint(mouse) else TUI["panel"]
+            border = shade(VISUAL["accent"], 0.5)
+            col = TUI["inactive"]
+        pygame.draw.rect(surf, fill, drop)
+        pygame.draw.rect(surf, border, drop, 1)
+        draw_text(surf, label, FONT_S, col, drop.centerx, drop.centery,
+                  center=True)
+        hint = "1-6 页签   Enter 使用   右键 菜单   ESC 关闭"
+        ui_text_right(surf, hint, FONT_MONO_S, TUI["subtle"],
+                      panel.right - 24, bottom_top + 24)
+
+        # 排序菜单
+        if self.inv_sort_menu:
+            menu = pygame.Rect(self.inv_sort_rect.x,
+                               self.inv_sort_rect.bottom + 4,
+                               self.inv_sort_rect.width,
+                               len(self.INV_SORTS) * 26 + 8)
+            self.inv_sort_rects = []
+            pygame.draw.rect(surf, TUI["panel"], menu)
+            pygame.draw.rect(surf, VISUAL["accent"], menu, 1)
+            for i, (key, name) in enumerate(self.INV_SORTS):
+                r = pygame.Rect(menu.x + 4, menu.y + 4 + i * 26,
+                                menu.width - 8, 24)
+                self.inv_sort_rects.append((key, r))
+                hot = r.collidepoint(mouse) or i == self.inv_sort_menu_sel
+                if hot:
+                    pygame.draw.rect(surf, TUI["selected"], r)
+                current = (key == getattr(self, "inv_sort", "category"))
+                draw_text(surf, name, FONT_S,
+                          VISUAL["accent_lt"] if current
+                          else (VISUAL["text"] if hot else TUI["inactive"]),
+                          r.x + 8, r.y + 4)
+
+        # 右键菜单
+        if self.inv_menu:
+            items = self.inv_menu.get("items", [])
+            if items:
+                menu_w, row_h = 210, 24
+                mh = len(items) * row_h + 8
+                mx, my = self.inv_menu.get("pos", (panel.centerx, panel.top + 120))
+                mx = max(panel.left + 8, min(mx, panel.right - 8 - menu_w))
+                my = max(panel.top + 8, min(my, panel.bottom - 8 - mh))
+                menu = pygame.Rect(mx, my, menu_w, mh)
+                self.inv_menu_rects = []
+                pygame.draw.rect(surf, TUI["panel"], menu)
+                pygame.draw.rect(surf, VISUAL["accent"], menu, 1)
+                for i, item in enumerate(items):
+                    r = pygame.Rect(menu.x + 4, menu.y + 4 + i * row_h,
+                                    menu.width - 8, row_h - 2)
+                    self.inv_menu_rects.append(
+                        (item["key"], r, bool(item.get("enabled"))))
+                    hot = (r.collidepoint(mouse)
+                           or i == self.inv_menu.get("sel", -1))
+                    if hot:
+                        pygame.draw.rect(
+                            surf,
+                            TUI["selected"] if item.get("enabled")
+                            else TUI["panel_hi"], r)
+                    col = VISUAL["text"] if item.get("enabled") else TUI["subtle"]
+                    if hot and item.get("enabled"):
+                        col = VISUAL["accent_lt"]
+                    draw_text(surf, ui_fit_text(FONT_S, item["label"],
+                                                r.width - 8),
+                              FONT_S, col, r.x + 4, r.y + 3)
+            else:
+                self.inv_menu = None
+
+        # 确认条
+        if self.inv_confirm:
+            c = self.inv_confirm
+            box = pygame.Rect(panel.centerx - 230, panel.bottom - 170, 460, 86)
+            self.inv_confirm_rects = []
+            pygame.draw.rect(surf, TUI["panel"], box)
+            pygame.draw.rect(surf, VISUAL["accent"], box, 1)
+            draw_text(surf, "确认操作", FONT_MONO_S, VISUAL["accent"],
+                      box.x + 16, box.y + 10)
+            draw_text(surf, ui_fit_text(FONT_S, c.get("label", ""),
+                                        box.width - 32),
+                      FONT_S, VISUAL["text"], box.x + 16, box.y + 30)
+            ok = pygame.Rect(box.right - 190, box.bottom - 36, 80, 26)
+            cancel = pygame.Rect(box.right - 100, box.bottom - 36, 80, 26)
+            self.inv_confirm_rects = [("ok", ok), ("cancel", cancel)]
+            for key, r, text in (("ok", ok, "确认"), ("cancel", cancel, "取消")):
+                hot = r.collidepoint(mouse)
+                pygame.draw.rect(surf, TUI["selected"] if hot
+                                 else TUI["panel_hi"], r)
+                pygame.draw.rect(surf, VISUAL["accent"], r, 1)
+                draw_text(surf, text, FONT_S, VISUAL["accent_lt"],
+                          r.centerx, r.centery, center=True)
+
+        # 拖拽中的物品残影
+        if dragging and drag_entry is not None:
+            pos = self.inv_drag.get("pos", mouse)
+            pos = (pos[0], pos[1] - 30)
+            icon = self.inv_icon(drag_entry, 48)
+            if icon:
+                surf.blit(icon, icon.get_rect(center=pos))
+            else:
+                self._inv_draw_fallback(
+                    surf, drag_entry,
+                    pygame.Rect(pos[0] - 26, pos[1] - 26, 52, 52))
+            draw_text(surf, "×%d" % drag_entry["count"], FONT_MONO_S,
+                      VISUAL["accent_lt"], pos[0] + 18, pos[1] + 14,
+                      shadow=True)
 
     def shop_page_items(self):
         cats = self.shop_categories()
@@ -17550,12 +24161,23 @@ class Game:
         if kind == "nuke":
             nk = item["id"][5:]
             return self.nuke_stock.get(nk, 0) + queued >= NUKE_CFG[nk]["limit"]
+        if item["id"] in UPGRADE_BASE_CAPS:
+            # 理论上限只限制这 16 项可重复强化；旧档已超上限的等级保留但不能再买。
+            cap = self.research_upgrade_cap(item["id"])
+            return p.shop_purchases.get(item["id"], 0) + queued >= int(cap)
         return p.shop_purchases.get(item["id"], 0) + queued >= item["max"]
 
     def enqueue_production(self, item, free=False):
         """把商品加入生产队列：立即扣资源，但效果要等生产完成才生效。"""
         p = self.player
         kind = item["kind"]
+        if self.item_blueprint_locked(item):
+            _bp = RESEARCH_NODES.get(item.get("blueprint"))
+            self.toast = "// 需要先完成蓝图研究：%s" % (
+                _bp.get("name") if _bp else item.get("blueprint"))
+            self.toast_timer = 1.8
+            self.play_ui("UI/ui_static01.ogg", 0.7, 0.1)
+            return False
         if kind == "hullmod" and (item["id"] in p.owned_hullmods
                                   or self.item_queued_count(item["id"]) > 0):
             self.toast = t("shop_owned"); self.toast_timer = 1.2
@@ -17678,10 +24300,20 @@ class Game:
             if self.autosave_timer <= 0:
                 self.autosave_timer = BALANCE["autosave_interval"]
                 self.save_game(silent=False)
+        # 科研增益实时反应已完成科技；每组科技只在变化时重算一次。
+        if self.state not in ("menu", "database"):
+            self.sync_research_effects()
+        # 科研队列全局共享计时：不随当前界面变化，暂停时不推进。
+        if not self.paused and self.state not in ("menu", "database", "dead"):
+            self.update_research(dt)
         # 生产 / 施工按真实时间推进：即使停留在生产、装配、殖民地等界面也会继续。
         # playing 状态由 update_playing 推进生产，避免重复计时。
         if not self.paused and self.state not in ("playing", "dead", "menu", "database"):
             self.update_production(dt)
+        if self.state == "research":
+            if not self.paused:
+                self.update_colony_construction(dt)
+            return
         if self.state == "shop":
             if not self.paused:
                 self.update_colony_construction(dt)
@@ -17700,6 +24332,10 @@ class Game:
                 self.update_colony_construction(dt)
             return
         if self.state == "network":
+            if not self.paused:
+                self.update_colony_construction(dt)
+            return
+        if self.state == "salvage":
             if not self.paused:
                 self.update_colony_construction(dt)
             return
@@ -17726,7 +24362,8 @@ class Game:
         p.heal_flash = max(0.0, p.heal_flash - dt)
         if p.shield_regen_timer > 0:
             p.shield_regen_timer -= dt
-        elif p.shield < p.max_shield and p.max_shield > 0:
+        elif (p.shield < p.max_shield and p.max_shield > 0
+              and p.shield_usable()):
             was_full = p.shield >= p.max_shield - 1e-6
             p.shield = min(p.max_shield, p.shield + p.shield_regen * dt)
             if not was_full and p.shield >= p.max_shield - 1e-6:
@@ -17735,7 +24372,7 @@ class Game:
         self.update_flares(dt); self.update_enemy_missiles(dt)
         self.update_defense_laser(dt)
         self.update_frags(dt); self.update_ricochets(dt)
-        # ---- 威胁等级 / 精英 / 技能 ----
+        # ---- 威胁等级 / 精英 ----
         # 血量告警音（3/4 → 01，2/4 → 02，1/4 → 03）
         hp_ratio = p.hp / max(1.0, p.max_hp)
         lvl = 0 if hp_ratio <= 0.25 else 1 if hp_ratio <= 0.5 else 2 if hp_ratio <= 0.75 else 3
@@ -17747,14 +24384,12 @@ class Game:
             self._hp_alarm = 3
         self.player_marked = False
         self.update_threat(dt)
-        self.update_skills(dt)
+        self.invuln = max(0.0, self.invuln - dt)
         self.update_flux(dt)
-        self.update_board(dt)
+        self.update_cr(dt)
         self.update_lpcs(dt)
-        self.update_summon(dt)
         self.update_emission(dt)
         self.update_world_events(dt)
-        self.time_slow_t = max(0.0, self.time_slow_t - dt)
         self.update_ruins(dt)
         self.update_allies(dt)
         self.update_air_wings(dt)
@@ -17779,8 +24414,10 @@ class Game:
         self.update_sites(dt)
         p.flare_cd = max(0.0, p.flare_cd - dt)
         thrust = self.read_move_input()
-        if self.board_t > 0:
-            thrust = Vector2(0, 0)      # 登舰期间无法机动
+        # 航行消耗燃料；耗尽后航速下降
+        if thrust.length_squared() > 0.0 and p.fuel > 0.0:
+            p.fuel = max(0.0, p.fuel - CR_CFG["fuel_burn"] * dt)
+        p.external_speed_mult = self.player_speed_mult()
         p.apply_physics(dt, thrust)
         # 相机略滞后：体现母舰的质量感
         if p.control_mode == "arcade":
@@ -18563,14 +25200,16 @@ class Game:
         pdm = self.phase_detect_mult()
         for e in self.enemies:
             if e.dead: continue
-            if e.pos.distance_squared_to(p.pos) < (e.detection_range * pdm) ** 2:
+            # M1：链路降级/失联时，本机索敌范围缩小。
+            det = e.detection_range * pdm * float(getattr(e, "link_detect_mult", 1.0))
+            if e.pos.distance_squared_to(p.pos) < det ** 2:
                 seen.add(e)
 
         # 3) 数据链 BFS：从源头扩散
         queue = deque(seen)
         while queue:
             cur = queue.popleft()
-            lr = cur.link_range
+            lr = cur.link_range * float(getattr(cur, "link_detect_mult", 1.0))
             if q < 0.5:
                 lr = min(lr, 200.0)
                 if cur.kind == "cruiser":
@@ -18665,10 +25304,14 @@ class Game:
 
     def _radar_scan_reach(self, p, radar):
         jam = 1.0
+        jcfg = ENEMY_BRIGADE_NET_CFG["link"]["ew_radar_jam"]
         for e in self.enemies:
-            if not e.dead and e.kind == "ew" and e.pos.distance_to(p.pos) < 900:
-                jam *= 0.62
-        return p.radar_range * jam
+            if not e.dead and e.kind == "ew" and e.pos.distance_to(p.pos) < jcfg["radius"]:
+                jam *= jcfg["reach_mult"]
+        # M7：频谱劣势压缩玩家雷达锁定距离，频谱优势则放大（1.0 为中性）。
+        spec = getattr(self, "spectrum_info", {}) or {}
+        recon = clamp(float(spec.get("player_recon_mult", 1.0)), 0.25, 2.0)
+        return p.radar_range * jam * recon
 
     def radar_force_refresh(self):
         """调试用：无视扫描线角度，立刻刷新雷达接触缓存。"""
@@ -18792,7 +25435,9 @@ class Game:
 
     def update_defense_laser(self, dt):
         p = self.player; dl = p.defense_laser
-        if dl is None: return
+        if (dl is None or p.weapon_offline("defense_laser")
+                or p.cr < CR_CFG["attack_min"]):
+            return
         dl.cd -= dt; dl.fire_anim = max(0.0, dl.fire_anim - dt)
         if dl.cd > 0: return
         best, bd = None, dl.range ** 2
@@ -18848,7 +25493,7 @@ class Game:
     def fire_projectiles(self):
         """母舰自带武器：重型冲击波。炮塔转向目标（见 update_base_turret），对准后单发开火。返回是否真的开火。"""
         p = self.player; target = self.nearest_enemy()
-        if not target or not self.can_fire():
+        if not target or not self.can_fire() or p.weapon_offline("hva"):
             return False
         d = target.pos - p.pos
         dist = d.length()
@@ -18880,6 +25525,8 @@ class Game:
         if not self.can_fire():
             return
         for w in p.melee_weapons:
+            if p.weapon_offline(getattr(w, "kind", "")):
+                continue
             w.swing = max(0.0, w.swing - dt * WEAPON_CFG["swing_decay"])
             w.cd -= dt
             if w.cd <= 0:
@@ -18908,7 +25555,9 @@ class Game:
 
     def update_light_cannon(self, dt):
         p = self.player
-        if p.light_cannon is None or not self.can_fire(): return
+        if (p.light_cannon is None or not self.can_fire()
+                or p.weapon_offline("cannon")):
+            return
         c = p.light_cannon; c.cd -= dt
         if c.cd > 0: return
         c.cd = c.fire_cd; target = self.nearest_enemy()
@@ -18938,6 +25587,9 @@ class Game:
         for w in p.ballistic_weapons:
             if getattr(w, "beam_kind", None):
                 self.update_player_beam_weapon(w, dt)
+                continue
+            if p.weapon_offline(getattr(w, "kind", "")):
+                w.burst_left = 0
                 continue
             w.recoil = max(0.0, w.recoil - dt * w.recoil_max / BALANCE["recoil_decay"])
             w.cd -= dt
@@ -18970,6 +25622,11 @@ class Game:
         if b is not None and (b.dead or b.weapon is not w):
             b = None
             w.beam = None
+        if p.weapon_offline(getattr(w, "kind", "")):
+            if b is not None:
+                b.dead = True
+                w.beam = None
+            return
         if b is not None:
             if not self.can_fire():
                 b.dead = True
@@ -19039,8 +25696,19 @@ class Game:
 
     def fire_ballistic_shot(self, w):
         p = self.player; target = self.nearest_ballistic_target(w)
-        if getattr(w, "beam_kind", None) or not target or not self.can_fire():
+        if (getattr(w, "beam_kind", None) or not target
+                or not self.can_fire()
+                or p.weapon_offline(getattr(w, "kind", ""))):
             return
+        is_missile = getattr(w, "is_missile", False)
+        if is_missile:
+            if p.missile_ammo < 1.0:
+                if self.time - getattr(self, "_missile_warn_t", -99.0) > 3.0:
+                    self.toast = "// 导弹弹药耗尽：脱离战斗后整备"
+                    self.toast_timer = 1.6
+                    self._missile_warn_t = self.time
+                return
+            p.missile_ammo = max(0.0, p.missile_ammo - 1.0)
         self.add_flux(getattr(w, "flux", 2.0))
         k = getattr(w, "kind", "")
         snd = BALLISTIC_SOUNDS.get(k)
@@ -19120,7 +25788,18 @@ class Game:
             self.sound.play("UI/ui_campaign_sensor_lose_fleet_01.ogg", 0.7, 0.4)
         self._hvt_seen = hvt
         self._update_awacs_state(dt)
+        # M1–M3：链路/溃散/预备队先更新，再进入感知与索敌。
+        self.update_enemy_network(dt)
         self.update_enemy_perception(dt)
+        # M11：接触—报告—响应链在感知之后、索敌/开火之前更新。
+        self.update_m11_contacts(dt)
+        # 装甲合成营：基建被毁后，已出发的集群也实时掉速/散开（而非只影响下一波）
+        if any(getattr(en, "nuke_push_target", None) is not None for en in self.enemies):
+            move_mult, spread = self.brigade_armor_state()
+            for en in self.enemies:
+                if getattr(en, "nuke_push_target", None) is not None:
+                    en.brigade_move_mult = move_mult
+                    en.brigade_spread = spread
         # 预警机护航补充：被击落/返航回收后按间隔补回（最多 AWACS_ESCORT.count 架）
         for a in list(self.enemies):
             if a.dead or not a.is_awacs:
@@ -19138,7 +25817,7 @@ class Game:
             e.orb_cd = max(0.0, e.orb_cd - dt)
             e.aura_cd = max(0.0, e.aura_cd - dt)
             e.contact_cd = max(0.0, e.contact_cd - dt)
-            # 减速 / EMP 瘫痪（主动技能与火蜥蜴导弹）
+            # 减速 / EMP 瘫痪（火蜥蜴导弹等）
             if getattr(e, "slow_timer", 0.0) > 0:
                 e.slow_timer -= dt
                 if e.slow_timer <= 0 and getattr(e, "slow_orig", None) is not None:
@@ -19147,10 +25826,30 @@ class Game:
             if getattr(e, "stun_timer", 0.0) > 0:
                 e.stun_timer = max(0.0, e.stun_timer - dt)
                 continue
+            # M3：溃散建制不再进攻；地面单位后撤/固守，舰载机返航。
+            cs = getattr(e, "collapse_state", "")
+            if cs in ("routed", "removed"):
+                e.has_player_info = False
+                e.combat_target = None
+                if e.is_aircraft:
+                    self.update_aircraft_unit(e, dt)
+                else:
+                    self._brigade_retreat_unit(e, dt)
+                continue
+            # M11：正在接触/报告/物理返回的单位停止原任务，不索敌、不开火。
+            if self.m11_should_hold(e):
+                e.combat_target = None
+                m11s = getattr(e, "m11_state", "")
+                if m11s == "RETURNING" or (
+                        m11s == "REPORTED" and self.m11_role(e) in ("sensor", "support")):
+                    self.m11_move_return(e, dt)
+                continue
             # ---- 索敌：玩家 / 殖民地 / 巡逻舰，0.2s 刷新一次 ----
             e.target_timer -= dt
             if e.target_timer <= 0:
-                e.target_timer = COMBAT_CFG["target_refresh"]
+                # M1：链路降级时共享目标信息延迟刷新。
+                e.target_timer = (COMBAT_CFG["target_refresh"]
+                                  * float(getattr(e, "link_target_mult", 1.0)))
                 e.combat_target = self.enemy_pick_target(e)
             if e.regen_rate > 0 and e.hp < e.max_hp:
                 e.hp = min(e.max_hp, e.hp + e.regen_rate * dt)
@@ -19167,6 +25866,16 @@ class Game:
             # ---- 舰载机 / 舰船级单位走独立状态机 ----
             if e.is_aircraft:
                 self.update_aircraft_unit(e, dt)
+                continue
+            # M6–M10：工程/频谱/防空/蜂群/抢修节点走专用状态机（位置由 update_enemy_network 管）
+            if e.kind in self.warfare_node_kinds():
+                if e.kind == ENEMY_WARFARE_CFG["repair"]["air_kind"]:
+                    anchor = getattr(e, "anchor", None) or e.pos
+                    ang = self.time * 0.55 + e.id * 1.7
+                    desired = anchor + Vector2(math.cos(ang), math.sin(ang)) * 170.0
+                    dd = desired - e.pos
+                    if dd.length_squared() > 4.0:
+                        e.pos += dd.normalize() * min(e.speed * dt, dd.length())
                 continue
             if e.kind in self.STATION_KINDS:
                 self.update_station_unit(e, dt)
@@ -19280,7 +25989,8 @@ class Game:
                             smult = getattr(e, "ai_speed_mult", 1.0)
                             if getattr(e, "overrun", False):
                                 smult = max(smult, SQUAD_CFG["overrun_speed"])
-                            e.pos += d * e.speed * speed_mult * smult * dt
+                            e.pos += d * e.speed * speed_mult * smult * getattr(
+                                e, "brigade_move_mult", 1.0) * dt
                     if getattr(e, "ai_sep", None) is not None:
                         e.pos += e.ai_sep * min(1.0, dt * 4.0)
             if e.kb.length_squared() > 1:
@@ -19330,6 +26040,13 @@ class Game:
         pt = getattr(e, "nuke_push_target", None)
         if pt is not None and getattr(pt, "hp", 0) > 0 and not getattr(pt, "lost", False):
             return pt
+        # M11：传感器/保障/指挥不接敌；战斗型与响应端需报告授权或自卫窗口。
+        if getattr(self, "m11_active", False):
+            role = self.m11_role(e)
+            if role in ("sensor", "support", "command"):
+                return None
+            if role in ("combat", "response") and not self.m11_can_engage(e, None):
+                return None
         sq = getattr(e, "squad", None)
         pri = getattr(sq, "target_priority", "PLAYER_FIRST") if sq is not None else "PLAYER_FIRST"
         if pri == "COLONY_FIRST":
@@ -19382,10 +26099,12 @@ class Game:
     def update_enemy_weapon(self, e, w, dt):
         if e.max_ammo > 0 and e.ammo <= 0:
             return
-        if getattr(w, "beam_kind", None):
-            self.update_enemy_beam_weapon(e, w, dt, getattr(e, "combat_target", None))
-            return
         tgt = getattr(e, "combat_target", None)
+        if not self.m11_can_engage(e, tgt):
+            return
+        if getattr(w, "beam_kind", None):
+            self.update_enemy_beam_weapon(e, w, dt, tgt)
+            return
         if tgt is None:
             w.cd = max(0.0, w.cd - dt * 0.5)
             return
@@ -19404,7 +26123,7 @@ class Game:
             return
         w.cd -= dt
         if w.cd <= 0:
-            w.cd = w.fire_cd
+            w.cd = w.fire_cd * float(getattr(e, "link_fire_cd_mult", 1.0))
             w.burst_left = w.burst; w.burst_timer = 0.0
 
     def update_enemy_beam_weapon(self, e, w, dt, tgt):
@@ -19466,6 +26185,8 @@ class Game:
         if getattr(w, "beam_kind", None):
             return
         tgt = tgt if tgt is not None else p
+        if not self.m11_can_engage(e, tgt):
+            return
         snd = BALLISTIC_SOUNDS.get(getattr(w, "kind", ""))
         if snd:
             self.sound.play_pick("wpn_guns", snd, 0.35, 0.08)
@@ -19544,11 +26265,18 @@ class Game:
             e.lock_timer -= dt
             if e.lock_timer <= 0:
                 e.is_locking = False
-                e.fire_cd = random.uniform(BALANCE["s300_fire_cd_min"], BALANCE["s300_fire_cd_max"])
+                e.fire_cd = (random.uniform(BALANCE["s300_fire_cd_min"],
+                                            BALANCE["s300_fire_cd_max"])
+                             * float(getattr(e, "link_fire_cd_mult", 1.0)))
                 if e.max_ammo > 0:
                     e.ammo = max(0, e.ammo - 1)
+                extra = max(0.0, self.enemy_spread_factor(e) - 1.0)
+                aim = Vector2(tgt.pos)
+                if extra > 0.0:
+                    sp = ENEMY_BRIGADE_NET_CFG["link"]["missile_spread"] * extra
+                    aim += Vector2(random.uniform(-sp, sp), random.uniform(-sp, sp))
                 self.enemy_missiles.append(EnemyMissile(
-                    e.pos.copy(), tgt, e.damage * BALANCE["s300_missile_dmg_mult"],
+                    e.pos.copy(), aim, e.damage * BALANCE["s300_missile_dmg_mult"],
                     speed=BALANCE["s300_missile_speed"]))
                 self.spawn_particles(e.pos, VISUAL["purple"], 10, speed=160, life=0.35)
         else:
@@ -19574,11 +26302,12 @@ class Game:
         p = self.player
         if self.dev.god_mode or (p.hurt_cd > 0 and not ignore_cd): return
         if self.invuln > 0: return
+        dmg *= self.player_incoming_mult()
         if self.player_marked: dmg *= COMBAT_CFG["marked_damage_mult"]
         if from_pos is not None:
             d = Vector2(from_pos) - p.pos
             p.shield_hit_angle = math.atan2(d.y, d.x) if d.length_squared() > 1 else 0.0
-        if p.shield > 0:
+        if p.shield > 0 and p.shield_usable():
             shield_mult = (COMBAT_CFG["shield_break_mult"] if shield_break else 1.0) \
                 * DTYPE_SHIELD.get(dtype, 1.0)
             sd = dmg * shield_mult
@@ -19622,7 +26351,7 @@ class Game:
             if stats is not None:
                 stats["death_dtype"] = dtype
                 stats["death_src"] = self._source_kind_at(from_pos)
-            self.state = "dead"; delete_save(); self.can_continue = False
+            self.state = "dead"; delete_save(); self.can_continue = False; self._run_live = False
 
     def _source_kind_at(self, pos):
         """死亡归因：先找命中点附近的敌人（接触/贴脸），否则找玩家附近最近的敌人。"""
@@ -19917,6 +26646,7 @@ class Game:
     def update_orbs(self, dt):
         p = self.player; self.orb_positions = []
         if p.orb_count <= 0: return
+        if p.cr < CR_CFG["attack_min"]: return
         p.orb_angle += dt * PLAYER_CFG["orb_speed"]
         for i in range(p.orb_count):
             ang = p.orb_angle + i * (math.tau / p.orb_count)
@@ -19931,6 +26661,7 @@ class Game:
     def update_aura(self, dt):
         p = self.player
         if p.aura_radius <= 0: return
+        if p.cr < CR_CFG["attack_min"]: return
         for e in self.enemies:
             if e.dead or e.aura_cd > 0: continue
             if e.pos.distance_squared_to(p.pos) < (p.aura_radius + e.radius) ** 2:
@@ -19942,6 +26673,13 @@ class Game:
         if self.marked_targets.get(getattr(e, "id", -1), 0.0) > self.time:
             dmg *= COMBAT_CFG["marked_damage_mult"]
         if e.dead: return
+        if by_player:
+            dmg *= self.player_outgoing_mult()
+        e.last_damage_t = float(self.time)
+        if by_player and self.m11_role(e) == "combat":
+            e.m11_self_defense_until = max(
+                float(getattr(e, "m11_self_defense_until", 0.0)),
+                float(self.time) + float(ENEMY_CONTACT_CFG["self_defense_time"]))
         if e.is_boss:
             n_mod = self.boss_module_count(e)
             if n_mod:
@@ -19983,6 +26721,8 @@ class Game:
         real = compute_damage(dmg, armor_eff)
         e.hp -= real; e.flash = 0.12
         if e.hp <= 0: e.dead = True
+        if e.is_base:
+            self.brigade_update_base_facilities(e)
         if by_player:
             self.learn_observe(e, real, dtype)
 
@@ -20039,16 +26779,40 @@ class Game:
         value = base * random.uniform(*cc["drop_float"]) * self.threat_mult("drop")
         return max(1, int(round(value)))
 
+    def grant_kill_logistics(self):
+        """击毁敌人有概率获得少量补给/燃料。"""
+        p = self.player
+        parts = []
+        if random.random() < CR_CFG["supply_drop_chance"]:
+            p.supplies += 1
+            parts.append("补给 +1")
+        if (p.fuel < p.fuel_max
+                and random.random() < CR_CFG["fuel_drop_chance"]):
+            got = 0.0
+            for _ in range(max(1, int(round(CR_CFG["fuel_drop_amount"])))):
+                if p.fuel >= p.fuel_max:
+                    break
+                p.fuel = min(p.fuel_max, p.fuel + 1.0)
+                got += 1.0
+            if got > 0:
+                parts.append(f"燃料 +{int(got)}")
+        if parts:
+            self.toast = "// 拾获 " + "  ".join(parts)
+            self.toast_timer = 1.8
+
     def cleanup(self):
         alive = []
         for e in self.enemies:
             if e.dead:
                 if getattr(e, "recovered", False):
                     continue          # 舰载机返航回收：不计击杀
+                self.brigade_on_unit_lost(e)
+                self._add_wreck(e)
                 if e.fleet_id in self.fleets:
                     fl = self.fleets[e.fleet_id]
                     fl["killed"] = fl.get("killed", 0) + 1
                 self.kills += 1
+                self.grant_kill_logistics()
                 stats = getattr(self, "run_stats", None)
                 if stats is not None:
                     kb = stats.setdefault("kill_by_kind", {})
@@ -20210,6 +26974,8 @@ class Game:
                 pulse = 1 + math.sin(g.t) * 0.25
                 pygame.draw.circle(surf, VISUAL["gold"], (sx, sy), int(g.radius * pulse * zoom))
         self.draw_enemies(surf, cam, zoom, p)
+        self.draw_wrecks(surf, cam, zoom)
+        self.draw_antirad_drones(surf, cam, zoom)
         self.draw_squad_debug(surf, cam, zoom)
         self.draw_sa_tracks(surf, cam, zoom)
         self.draw_elite_auras(surf, cam, zoom)
@@ -20229,7 +26995,6 @@ class Game:
         self.draw_particles(surf, cam, zoom)
         self.draw_nuke_arcs(surf)
         self.draw_player(surf, cam, zoom, p)
-        self.draw_ability_fx(surf, cam, zoom, p)
         self.draw_defense_laser(surf, cam, zoom, p)
         self.draw_radar_around_player(surf, cam, zoom)
         self.draw_rangefinder(surf, cam, zoom)
@@ -20247,6 +27012,8 @@ class Game:
         if self.state == "refit": self.draw_refit(surf)
         if self.state == "colony": self.draw_colony_panel(surf)
         if self.state == "network": self.draw_network_panel(surf)
+        if self.state == "salvage": self.draw_salvage_panel(surf)
+        if self.state == "research": self.draw_research_panel(surf)
         self.draw_nuke_overlay(surf)
         self.dev.draw_panel(surf, self)
         self.draw_console(surf); self.apply_crt(surf)
@@ -21082,6 +27849,31 @@ class Game:
                            shade(d.base, 0.08), 1)
             d.rect(-0.58, 0.80, -0.22, 1.28, d.fill, d.col2, 1)
             d.dot(-0.26, 0.84, 0.04, shade((210, 222, 190), 0.52))
+        elif typ == "air_node":
+            # 空天节点：沿用现有园区风格的起降坪 + 相控阵天线 + 信标
+            for k in range(3):
+                aa = -0.55 + k * 0.55
+                d.rect(-0.86, aa - 0.16, 0.86, aa + 0.16,
+                       shade(d.base, 0.08), d.dim, 1)
+            d.dot(0.0, -0.62, 0.46, d.fill)
+            d.dot(0.0, -0.62, 0.46, d.col2, 1)
+            d.dot(0.0, -0.62, 0.28, d.dim, 1)
+            for k in range(3):
+                aa = k * math.tau / 3 + 0.5
+                d.line(math.cos(aa) * 0.20, -0.62 + math.sin(aa) * 0.20,
+                       math.cos(aa) * 0.40, -0.62 + math.sin(aa) * 0.40,
+                       shade(d.base, 0.50), 1)
+            d.rect(-0.72, 0.72, 0.10, 1.38, d.fill, d.col2, 1)
+            for k in range(2):
+                d.line(-0.56 + k * 0.30, 0.76, -0.56 + k * 0.30, 1.34,
+                       d.dim, 1)
+            d.dot(0.48, 1.05, 0.34, d.fill)
+            d.dot(0.48, 1.05, 0.34, d.col, 1)
+            d.dot(0.48, 1.05, 0.16, d.dim, 1)
+            d.dot(0.48, 1.05, 0.055, shade(VISUAL["orange"], 0.60))
+            d.line(-0.25, -1.30, 0.25, -1.30, d.col, 1)
+            d.line(-0.25, -1.30, -0.48, -1.58, d.dim, 1)
+            d.line(0.25, -1.30, 0.48, -1.58, d.dim, 1)
         else:  # comms
             for k in range(3):
                 bb = -1.15 + k * 0.80
@@ -21284,9 +28076,13 @@ class Game:
             self._eb_spoke(art, cx, cy, ang, u, col, rng, zoom,
                            11.30, 11.70, 0.10)
 
-        # 外围保障区（5 处，位于主园区之间的空档）
-        support_pool = list(ENEMY_BASE_SUPPORT_TYPES)
-        random.Random(e.id * 3571 + 17).shuffle(support_pool)
+        # 外围保障区（5 处，位于主园区之间的空档；固定显示通信站与空天节点，
+        # 保证双线指挥所节点在同一总图风格中可见，其余 3 处按基地随机）
+        support_pool = ["comms", "air_node"] + [
+            t for t in ENEMY_BASE_SUPPORT_TYPES if t not in ("comms", "air_node")]
+        rest = support_pool[2:]
+        random.Random(e.id * 3571 + 17).shuffle(rest)
+        support_pool = support_pool[:2] + rest
         for i in range(5):
             ang = base_ang + math.tau * (i + 0.5) / 5
             typ = support_pool[i % len(support_pool)]
@@ -21617,6 +28413,33 @@ class Game:
                                     (px - rr2, py - rr2, rr2 * 2, rr2 * 2),
                                     a0, a0 + 0.8, 1)
 
+    def draw_wrecks(self, surf, cam, zoom):
+        """M10：残骸用闪烁的橙灰方框标记，玩家靠近即可回收。"""
+        for w in self.wrecks:
+            sx, sy = self.world_to_screen(w["pos"], cam, zoom)
+            if not (-30 < sx < WIDTH + 30 and -30 < sy < HEIGHT + 30):
+                continue
+            pulse = 0.55 + 0.35 * math.sin(pygame.time.get_ticks() * 0.006 + w["pos"].x)
+            col = shade(VISUAL["orange"], pulse)
+            r = max(3, int(12 * zoom))
+            pygame.draw.rect(surf, col, (sx - r, sy - r, r * 2, r * 2), 1)
+            pygame.draw.line(surf, col, (sx - r + 2, sy - r + 2),
+                             (sx + r - 2, sy + r - 2), 1)
+            draw_text(surf, "W", FONT_MONO_S, col, sx, sy, center=True)
+
+    def draw_antirad_drones(self, surf, cam, zoom):
+        """M8：反辐射无人机与制导连线。"""
+        for d in self.antirad_drones:
+            sx, sy = self.world_to_screen(d.pos, cam, zoom)
+            if not (-30 < sx < WIDTH + 30 and -30 < sy < HEIGHT + 30):
+                continue
+            r = max(3, int(7 * zoom))
+            pts = [(sx, sy - r), (sx + r, sy), (sx, sy + r), (sx - r, sy)]
+            pygame.draw.polygon(surf, d.color, pts)
+            if d.target is not None and getattr(d, "lost_t", 0.0) <= 0.0:
+                tx, ty = self.world_to_screen(d.target.pos, cam, zoom)
+                pygame.draw.line(surf, shade(d.color, 0.45), (sx, sy), (tx, ty), 1)
+
     def draw_enemies(self, surf, cam, zoom, p):
         sa_hide = self.modules.get("sa", False)
         self._label_jobs = []
@@ -21702,6 +28525,52 @@ class Game:
             elif e.is_data_node:
                 pygame.draw.rect(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
                 pygame.draw.line(surf, VISUAL["cyan"], (sx, sy - r_e), (sx, sy - r_e * 2), 1)
+            elif e.kind == "minefield":
+                pygame.draw.circle(surf, col, (sx, sy), r_e, 1)
+                for n in range(4):
+                    a = math.tau * n / 4.0 + 0.4
+                    pygame.draw.line(surf, col, (sx, sy),
+                                     (sx + math.cos(a) * r_e, sy + math.sin(a) * r_e), 1)
+            elif e.kind == "air_defense_radar":
+                rc = col if getattr(e, "radar_on", True) else shade(col, 0.40)
+                pygame.draw.rect(surf, rc, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
+                sweep = pygame.time.get_ticks() / 1000.0 * 2.2 if getattr(e, "radar_on", True) else 0.0
+                pygame.draw.line(surf, rc, (sx, sy),
+                                 (sx + math.cos(sweep) * r_e, sy + math.sin(sweep) * r_e), 1)
+                if not getattr(e, "radar_on", True):
+                    pygame.draw.line(surf, rc, (sx - r_e, sy - r_e), (sx + r_e, sy + r_e), 1)
+            elif e.kind == "spectrum_station":
+                pts = [(sx, sy - r_e), (sx + r_e, sy), (sx, sy + r_e), (sx - r_e, sy)]
+                pygame.draw.polygon(surf, col, pts, 1)
+                pygame.draw.arc(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2),
+                                0.4, 2.7, 1)
+            elif e.kind == "mobile_command":
+                pygame.draw.rect(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
+                pygame.draw.line(surf, col, (sx, sy - r_e), (sx, sy - r_e * 2), 1)
+                pygame.draw.circle(surf, col, (sx, sy - r_e * 2), 2, 1)
+            elif e.kind == "ew_command":
+                pygame.draw.circle(surf, col, (sx, sy), r_e, 1)
+                pygame.draw.arc(surf, col, (sx - r_e * 2, sy - r_e, r_e * 4, r_e * 2),
+                                0.3, 2.8, 1)
+                pygame.draw.arc(surf, col, (sx - r_e * 2, sy - r_e, r_e * 4, r_e * 2),
+                                3.4, 5.9, 1)
+            elif e.kind == "swarm_control":
+                pygame.draw.rect(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
+                pygame.draw.circle(surf, col, (sx, sy), max(2, r_e // 2), 1)
+            elif e.kind == "suicide_drone":
+                pts = [(sx, sy - r_e), (sx + r_e, sy), (sx, sy + r_e), (sx - r_e, sy)]
+                pygame.draw.polygon(surf, col, pts)
+            elif e.kind == "micro_recon":
+                pygame.draw.circle(surf, col, (sx, sy), max(2, r_e // 2), 1)
+                pygame.draw.line(surf, col, (sx + r_e, sy), (sx + r_e + 4, sy), 1)
+            elif e.kind in ("engineer_squad", "repair_squad"):
+                pygame.draw.rect(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
+                pygame.draw.line(surf, col, (sx - r_e + 2, sy), (sx + r_e - 2, sy), 2)
+                pygame.draw.line(surf, col, (sx, sy - r_e + 2), (sx, sy + r_e - 2), 2)
+            elif e.kind == "repair_drone":
+                pygame.draw.circle(surf, col, (sx, sy), r_e, 1)
+                pygame.draw.line(surf, col, (sx - r_e + 2, sy), (sx + r_e - 2, sy), 1)
+                pygame.draw.line(surf, col, (sx, sy - r_e + 2), (sx, sy + r_e - 2), 1)
             else:
                 # 近战单位按体型区分：中型六边、小型菱形、普通圆形
                 if e.radius >= 18:
@@ -22070,8 +28939,8 @@ class Game:
             pygame.draw.line(surf, col, (ex + 8, ey), (ex + 18, ey), 2)
             pygame.draw.line(surf, col, (ex, ey - 15), (ex, ey - 8), 2)
             draw_text(surf, f"{spd:.0f}", FONT_MONO_S, col, ex + 18, ey - 6)
-        # 护盾：细方框（不遮挡本体）
-        if p.shield > 0:
+        # 护盾：细方框（不遮挡本体）；护盾离线时不显示
+        if p.shield > 0 and p.shield_usable():
             rr = r + 3
             pygame.draw.rect(surf, shade(VISUAL["shield"], 0.55),
                              (px - rr, py - rr, rr * 2, rr * 2), 1)
@@ -22357,12 +29226,42 @@ class Game:
         draw_text(surf, f"{int(p.hp):3d}/{int(p.max_hp)}", FONT_MONO_S,
                   VISUAL["text"], lx + 262, hy - 2)
         sy = hy + 20
-        draw_text(surf, "SHIELD", FONT_MONO_S, TUI["inactive"], lx, sy)
+        sh_ok = p.shield_usable()
+        draw_text(surf, "SHIELD", FONT_MONO_S,
+                  TUI["inactive"] if sh_ok else VISUAL["red"], lx, sy)
         sh_r = clamp(p.shield / max(1.0, p.max_shield)) if p.max_shield > 0 else 0.0
-        self._seg_bar(surf, lx + 58, sy + 1, 196, 8, sh_r, shade(VISUAL["shield"], 0.85))
-        draw_text(surf, f"{int(p.shield):3d}/{int(p.max_shield)}", FONT_MONO_S,
-                  VISUAL["text"], lx + 262, sy - 2)
-        fy = sy + 20
+        self._seg_bar(surf, lx + 58, sy + 1, 196, 8, sh_r,
+                      shade(VISUAL["shield"], 0.85) if sh_ok else shade(VISUAL["shield"], 0.25))
+        if sh_ok:
+            draw_text(surf, f"{int(p.shield):3d}/{int(p.max_shield)}", FONT_MONO_S,
+                      VISUAL["text"], lx + 262, sy - 2)
+        else:
+            draw_text(surf, "OFFLINE", FONT_MONO_S, VISUAL["red"], lx + 262, sy - 2)
+        # ---- 战备值（CR）----
+        cy = sy + 20
+        cr_r = clamp(p.cr / CR_CFG["max"])
+        cr_col = (VISUAL["red"] if p.cr < 20.0
+                  else (VISUAL["orange"] if p.cr < 40.0 else VISUAL["accent"]))
+        draw_text(surf, "CR", FONT_MONO_S, cr_col, lx, cy)
+        self._seg_bar(surf, lx + 58, cy + 1, 196, 8, cr_r, cr_col)
+        draw_text(surf, f"{p.cr:5.1f}%", FONT_MONO_S, VISUAL["text"], lx + 262, cy - 2)
+        if getattr(self, "cr_in_combat", False):
+            if p.peak_timer > 0.0:
+                pk_col = TUI["warn"] if p.peak_timer < 30.0 else TUI["inactive"]
+                draw_text(surf, f"PEAK {p.peak_timer:3.0f}s", FONT_MONO_S,
+                          pk_col, lx + 336, cy - 2)
+            else:
+                draw_text(surf, "PEAK 0  CR DECAY", FONT_MONO_S,
+                          VISUAL["red"], lx + 336, cy - 2)
+        else:
+            draw_text(surf, "PEAK READY", FONT_MONO_S, TUI["subtle"],
+                      lx + 336, cy - 2)
+        # ---- 后勤：补给 / 燃料 / 导弹弹药 ----
+        res_y = cy + 16
+        draw_text(surf, f"SUP {p.supplies} [N]   FUEL {p.fuel:.0f}/{p.fuel_max:.0f}"
+                        f"   MSL {p.missile_ammo:.0f}/{p.missile_max:.0f}",
+                  FONT_MONO_S, TUI["inactive"], lx + 58, res_y)
+        fy = cy + 34
         if self.flux_on():
             fl_r = clamp(p.flux / max(1.0, p.flux_capacity))
             if p.overload_timer > 0:
@@ -22380,12 +29279,16 @@ class Game:
         spd = p.velocity.length()
         hdg = (math.degrees(math.atan2(p.velocity.y, p.velocity.x)) * -1 + 90) % 360 \
             if spd > 1 else (math.degrees(math.atan2(p.facing.y, p.facing.x)) * -1 + 90) % 360
-        stat_y = fy + 20 if self.flux_on() else sy + 20
+        stat_y = fy + 20 if self.flux_on() else fy
         draw_text(surf, f"SPD {spd:4.0f}   HDG {hdg:03.0f}   OP {p.used_op:.0f}/{p.max_op:.0f}",
                   FONT_MONO_S, TUI["inactive"], lx, stat_y)
         # 状态灯
-        dots = [("WPN", not p.melee_weapons == [] or bool(p.ballistic_weapons), VISUAL["accent"]),
-                ("SHD", p.shield >= p.max_shield * 0.99, VISUAL["shield"]),
+        wpn_ok = (self.can_fire()
+                  and any(not p.weapon_offline(k) for k in p.weapon_kinds()))
+        dots = [("WPN", wpn_ok, VISUAL["accent"]),
+                ("SHD", p.shield_usable(), VISUAL["shield"]),
+                ("ENG", not p.cr_engine_offline and p.cr_engine_fault <= 0.0,
+                 VISUAL["accent_lt"]),
                 ("LNK", self.awacs_down_timer < 0 and self.emp_timer <= 0, VISUAL["green"]),
                 ("COL", any(c.hp > 0 for c in self.colonies), VISUAL["green"])]
         dx = lx
@@ -22412,9 +29315,69 @@ class Game:
             draw_text(surf, "核查中 %.0fs / H 复核" % self.nuclear["resolve"],
                       FONT_MONO_S, TUI["warn"], lx + 100, nrow + 15)
 
+        # ---- 双线合成化编制 HUD（设施/单位存活 → 玩家可见状态）----
+        bc = self.enemy_brigade_coeffs()
+        bval = [float(bc.get(k, 1.0)) for k in
+                ("ground_command", "air_command", "ground_recon", "air_recon",
+                 "air_defense", "ground_logistics", "air_logistics",
+                 "armor_battalion")]
+        bmin = min(bval) if bval else 1.0
+        bcol = TUI["err"] if bmin < 0.40 else (TUI["warn"] if bmin < 0.70 else VISUAL["green"])
+        draw_text(surf, "BRIGADE", FONT_MONO_S, TUI["subtle"], lx, nrow + 30)
+        draw_text(surf, "GQ %.2f AQ %.2f GR %.2f AR %.2f AAD %.2f" % (
+            bc.get("ground_command", 1.0), bc.get("air_command", 1.0),
+            bc.get("ground_recon", 1.0), bc.get("air_recon", 1.0),
+            bc.get("air_defense", 1.0)),
+            FONT_MONO_S, bcol, lx + 58, nrow + 30)
+        draw_text(surf, "GLOG %.2f ALOG %.2f ARMD %.2f WING %.2f RDY %.2f" % (
+            bc.get("ground_logistics", 1.0), bc.get("air_logistics", 1.0),
+            bc.get("armor_battalion", 1.0), bc.get("carrier_air_wing", 1.0),
+            self.enemy_readiness()), FONT_MONO_S, bcol, lx + 58, nrow + 45)
+        # M1–M5：玩家不看面板也能读出链路/预备队/溃散/联合火力/核授权。
+        ls = getattr(self, "link_summary", {}) or {}
+        jf = getattr(self, "joint_fire_info", {}) or {}
+        online = int(ls.get("online", 0))
+        degraded = int(ls.get("degraded", 0))
+        lost = int(ls.get("lost", 0))
+        lcol = TUI["err"] if lost > 0 else (TUI["warn"] if degraded > 0 else VISUAL["green"])
+        draw_text(surf, "NET ON%d DG%d LS%d  JF%d/%d  AUTH%.2f  RES%d" % (
+            online, degraded, lost, int(jf.get("capacity", 0)),
+            int(jf.get("total", 0)), self.brigade_nuclear_auth(),
+            len((getattr(self, "brigade_reserve", {}) or {}).get("pending", []))),
+            FONT_MONO_S, lcol, lx + 58, nrow + 60)
+        # M6–M10：频谱优势 / 工程 / 防空雷达开关 / 蜂群 / 抢修 / 残骸。
+        spec = getattr(self, "spectrum_info", {}) or {}
+        radars = self._warfare_units(ENEMY_WARFARE_CFG["air_defense"]["radar_kind"])
+        radar_on = sum(1 for r in radars if getattr(r, "radar_on", True))
+        swarms = sum(1 for e in self.enemies if e.kind in (
+            ENEMY_WARFARE_CFG["swarm"]["swarm_kind"],
+            ENEMY_WARFARE_CFG["swarm"]["micro_kind"]) and not e.dead)
+        wcol = TUI["err"] if float(spec.get("advantage", 0.0)) < -0.20 else VISUAL["green"]
+        draw_text(surf, "SPEC %+.2f  ENG %.2f  RADAR %d/%d  SWM %d  REP %d  WRK %d" % (
+            float(spec.get("advantage", 0.0)), self.enemy_engineering_full(),
+            radar_on, len(radars), swarms,
+            len(self._warfare_units(ENEMY_WARFARE_CFG["repair"]["ground_kind"]))
+            + len(self._warfare_units(ENEMY_WARFARE_CFG["repair"]["air_kind"])),
+            len(getattr(self, "wrecks", []))), FONT_MONO_S, wcol, lx + 58, nrow + 75)
+        # M11：目标情报等级 / 累计报告 / 物理返回 / 交战 / 自主单位数。
+        m11_intel = getattr(self, "m11_intel", {}) or {}
+        gi = (m11_intel.get("ground") or {}).get("grade", 0)
+        ai_ = (m11_intel.get("air") or {}).get("grade", 0)
+        m11_states = {}
+        for e in self.enemies:
+            st = getattr(e, "m11_state", "") or "IDLE"
+            m11_states[st] = m11_states.get(st, 0) + 1
+        m11col = TUI["err"] if m11_states.get("AUTONOMOUS", 0) else (
+            TUI["warn"] if m11_states.get("RETURNING", 0) else VISUAL["green"])
+        draw_text(surf, "M11 G%d A%d  RP%d  RET%d  EG%d  AU%d" % (
+            int(gi), int(ai_), int(getattr(self, "m11_report_count", 0)),
+            int(m11_states.get("RETURNING", 0)), int(m11_states.get("ENGAGE", 0)),
+            int(m11_states.get("AUTONOMOUS", 0))),
+            FONT_MONO_S, m11col, lx + 58, nrow + 90)
+
         # ---- 左：武器 / G 核弹文字选项（打开时临时替换武器列表）----
         # 核战争 HUD 在 FLUX 行打开时会多占一行，武器列表随之下移，避免叠字
-        wy = max(178, nrow + 32)
+        wy = max(190, nrow + 111)
         if getattr(self, "nuke_menu", False):
             wy = self.draw_nuke_menu_inline(surf, lx, wy)
         else:
@@ -22483,7 +29446,7 @@ class Game:
             draw_text(surf, f"RNG {self.perimeter_distance():5.0f} m", FONT_MONO_S,
                       TUI["subtle"], rx, ty + 22)
 
-        # ---- 威胁等级 + 主动技能 ----
+        # ---- 威胁等级 ----
         lv = int(clamp(self.threat["level"], 0, THREAT_CFG["level_cap"]))
         cap = THREAT_CFG["level_cap"]
         draw_text(surf, "THREAT", FONT_MONO_S, TUI["subtle"], rx, 236)
@@ -22499,18 +29462,6 @@ class Game:
                   TUI["warn"] if ratio > 1.0 else TUI["inactive"], rx, 264)
         draw_text_right(surf, f"压力 {fp:4.0f}/{allowance:4.0f}", FONT_MONO_S,
                         VISUAL["red"] if ratio > 1.2 else TUI["subtle"], rx + 316, 264)
-        sky = 286
-        for name, cfg in SKILL_CFG.items():
-            cd = self.skills.get(name, 0.0)
-            ready = cd <= 0
-            draw_text(surf, f"[{cfg['key']}] {cfg['name']}", FONT_MONO_S,
-                      VISUAL["accent"] if ready else TUI["subtle"], rx, sky)
-            if ready:
-                draw_text_right(surf, "READY", FONT_MONO_S, VISUAL["green"], rx + 316, sky)
-            else:
-                self._seg_bar(surf, rx + 180, sky + 2, 100, 5,
-                              1.0 - cd / cfg["cd"], TUI["inactive"], cells=10)
-            sky += 16
 
         # ---- 右下：战果 ----
         draw_text_right(surf, f"KILLS {self.kills}", FONT_MONO_S, TUI["inactive"], W - 20, H - 112)
@@ -22563,17 +29514,6 @@ class Game:
             pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() * 0.012)
             draw_text(surf, t("hud_emcon", v=self.emission * 100.0), FONT_MONO_S,
                       shade(VISUAL["orange"], 0.55 + 0.45 * pulse), ax, ay); ay += 15
-        if self.time_slow_t > 0:
-            draw_text(surf, t("hud_slow", t=self.time_slow_t), FONT_MONO_S,
-                      VISUAL["cyan"], ax, ay); ay += 15
-        if self.board_t > 0:
-            draw_text(surf, t("hud_board"), FONT_MONO_S, SKILL_CFG["board"]["color"],
-                      ax, ay); ay += 15
-        focus = getattr(self, "summon_target", None)
-        if focus is not None and not focus.dead:
-            draw_text(surf, t("hud_focus",
-                              name=TEXTS["unit_names"].get(focus.kind, focus.kind)),
-                      FONT_MONO_S, VISUAL["ui_green"], ax, ay); ay += 15
 
         # ---- 底栏 ----
         pygame.draw.line(surf, TUI["line"], (20, H - 44), (W - 20, H - 44), 1)
@@ -22975,6 +29915,8 @@ class Game:
             rect = pygame.Rect(left.x + c_ * (cw + 10), left.y + ry * row_h, cw, ch)
             self.shop_card_rects.append((idx, rect))
             sel = (idx == self.shop_sel); maxed = self.item_maxed(item)
+            locked = self.item_blueprint_locked(item)
+            blocked = maxed or locked
             pygame.draw.rect(surf, TUI["selected"] if sel else TUI["panel_hi"], rect)
             pygame.draw.rect(surf, VISUAL["accent"] if sel else TUI["line"], rect, 1)
             kind = item["kind"]; wid = item["id"]
@@ -22989,12 +29931,20 @@ class Game:
                 icon = self._file_icon("industries", "station_category.png", 40)
             if icon: surf.blit(icon, (rect.x + 8, rect.y + 8))
             info = self.shop_item_info(item)
-            draw_text(surf, info["name"], FONT_S, TUI["subtle"] if maxed else VISUAL["text"],
+            draw_text(surf, info["name"], FONT_S, TUI["subtle"] if blocked else VISUAL["text"],
                       rect.x + 56, rect.y + 8)
             draw_text(surf, info["desc"][:26], FONT_SMALL, TUI["inactive"], rect.x + 56, rect.y + 30)
             price = self.item_price(item)
-            if maxed:
-                draw_text(surf, "已满级", FONT_SMALL, TUI["subtle"], rect.x + 56, rect.y + 50)
+            if locked:
+                _bp = RESEARCH_NODES.get(item.get("blueprint"))
+                _label = ui_fit_text(FONT_SMALL, "需研究：" + (
+                    _bp.get("name", "") if _bp else "装备蓝图"), rect.width - 62)
+                draw_text(surf, _label, FONT_SMALL, TUI["subtle"], rect.x + 56, rect.y + 50)
+            elif maxed:
+                _cap = (self.research_upgrade_cap(wid)
+                        if wid in UPGRADE_BASE_CAPS else None)
+                _label = "理论上限" if (_cap is not None and _cap < int(item["max"])) else "已满级"
+                draw_text(surf, _label, FONT_SMALL, TUI["subtle"], rect.x + 56, rect.y + 50)
             else:
                 secs = self.item_production_time(item)
                 draw_text(surf, f"{price} G · {secs:.0f}s", FONT_MONO_S, VISUAL["gold"],
@@ -23005,6 +29955,10 @@ class Game:
             if rect.collidepoint(mouse): self.ui_hover(("shopc", idx))
         surf.set_clip(clip)
         item = items[self.shop_sel]; info = self.shop_item_info(item)
+        locked = self.item_blueprint_locked(item)
+        maxed = self.item_maxed(item)
+        theory_capped = (item["id"] in UPGRADE_BASE_CAPS
+                         and self.research_upgrade_cap(item["id"]) < int(item["max"]))
         dy = right.top + 12
         icon = None
         if item["kind"] == "hullmod": icon = self.hullmod_icon(item["id"], 64)
@@ -23016,16 +29970,41 @@ class Game:
         draw_text(surf, info["name"], FONT_M, VISUAL["text"], right.centerx, dy, center=True); dy += 26
         for line in info["detail"]:
             draw_text(surf, line, FONT_SMALL, TUI["inactive"], right.x + 16, dy); dy += 17
+        if item.get("blueprint"):
+            _bp = RESEARCH_NODES.get(item.get("blueprint"))
+            if _bp is not None:
+                _bp_col = TUI["subtle"] if locked else VISUAL["green"]
+                draw_text(surf, "蓝图：%s（%s）" % (
+                    _bp["name"], "未解锁" if locked else "已解锁"),
+                    FONT_SMALL, _bp_col, right.x + 16, dy)
+                dy += 17
+        if item["id"] in UPGRADE_BASE_CAPS:
+            _cap = self.research_upgrade_cap(item["id"])
+            _next = self.research_next_cap_node(item["id"])
+            _line = "理论上限 %d 级" % int(_cap)
+            if _next is not None and int(_cap) < int(item["max"]):
+                _line += " · 下一阶段：" + _next["name"]
+            draw_text(surf, ui_fit_text(FONT_SMALL, _line, right.width - 32),
+                      FONT_SMALL, VISUAL["accent_lt"], right.x + 16, dy)
+            dy += 17
         dy += 6
         price = self.item_price(item)
-        status = ("已满级" if self.item_maxed(item)
-                  else f"价格 {price} G · 生产 {self.item_production_time(item):.1f}s")
-        draw_text(surf, status, FONT_MONO_S, VISUAL["gold"], right.x + 16, dy)
+        if locked:
+            status = "蓝图未解锁"
+        elif maxed:
+            status = "理论上限 / 停止接单" if theory_capped else "已满级 / 停止接单"
+        else:
+            status = f"价格 {price} G · 生产 {self.item_production_time(item):.1f}s"
+        draw_text(surf, status, FONT_MONO_S,
+                  TUI["subtle"] if (locked or maxed) else VISUAL["gold"],
+                  right.x + 16, dy)
         self._draw_production_queue(surf, right, min(dy + 26, right.bottom - 78))
         self.shop_buy_rect = pygame.Rect(right.x + 16, right.bottom - 50, right.width - 32, 32)
-        can_buy = (not self.item_maxed(item)) and self.player.gold >= price
-        if self.item_maxed(item):
-            btn_label = "已满级 / 停止接单"
+        can_buy = (not maxed) and (not locked) and self.player.gold >= price
+        if locked:
+            btn_label = "需要蓝图"
+        elif maxed:
+            btn_label = "理论上限 / 停止接单" if theory_capped else "已满级 / 停止接单"
         elif not can_buy:
             btn_label = "资源不足"
         else:
@@ -23052,6 +30031,12 @@ class Game:
                     "detail": [f"伤害 {c.get('damage', 0):.0f}   射程 {c.get('range', 0):.0f}",
                                f"间隔 {c.get('cd', 0):.2f}s   幅能 {c.get('flux', 0):.1f}",
                                f"类型 {c.get('dtype', 'energy')}", tagline]}
+        if item["id"] in LPC_CFG:
+            f = LPC_CFG[item["id"]]
+            return {"name": f["name"], "desc": self.shop_item_group(item)[1] + "编队",
+                    "detail": [f"编队 {f['wing']}   整备 {f.get('cd', 0):.2f}s",
+                               f"HP {f['hp']:.0f}   速度 {f['speed']:.0f}",
+                               f"伤害 {f['damage']:.0f}   射程 {f['range']:.0f}"]}
         info = TEXTS["shop_items"].get(item["id"], {"name": item["id"], "desc": ""})
         return {"name": info.get("name", item["id"]), "desc": info.get("desc", ""),
                 "detail": [info.get("desc", "")]}
@@ -25352,9 +32337,11 @@ class Game:
         for i, ic in enumerate(icons):
             surf.blit(ic, (px + nw + 8 + i * 15, ny - 6))
         stopped = [fid for fid, st in getattr(c, "production", {}).items()
-                   if st.get("ratio", 1.0) < 0.99]
-        if stopped and c.hp > 0:
-            stxt = "缺料停产"
+                   if self._production_stopped(st)]
+        partial = [fid for fid, st in getattr(c, "production", {}).items()
+                   if self._production_partial(st)]
+        if (stopped or partial) and c.hp > 0:
+            stxt = "缺料停产" if stopped else "开工不足"
             sw, sh = FONT_MONO_S.size(stxt)
             sy = cy - core - 33
             s_plate = pygame.Surface((sw + 8, sh + 3), pygame.SRCALPHA)
@@ -25393,8 +32380,11 @@ class Game:
             return "缺粮", VISUAL["red"]
         if c.unrest:
             return "缺日用品", VISUAL["orange"]
-        if any(st.get("ratio", 1.0) < 0.99 for st in getattr(c, "production", {}).values()):
+        sts = list(getattr(c, "production", {}).values())
+        if any(self._production_stopped(st) for st in sts):
             return "缺料停产", VISUAL["orange"]
+        if any(self._production_partial(st) for st in sts):
+            return "开工不足", VISUAL["orange"]
         if getattr(c, "construction", None):
             return "施工中", VISUAL["accent"]
         return "正常", VISUAL["green"]
@@ -25434,6 +32424,8 @@ class Game:
                   center=True)
         if self.colony_view == "list":
             self.draw_colony_list_view(surf, panel, mouse)
+        elif self.colony_view == "cargo":
+            self.draw_colony_cargo_view(surf, panel, mouse)
         else:
             self.draw_colony_detail_view(surf, panel, mouse)
         self.draw_colony_menu(surf)
@@ -25486,9 +32478,13 @@ class Game:
         if getattr(c, "short_drugs", False):
             out.append(("缺药物", VISUAL["orange"]))
         stopped = [COLONY_CFG["facilities"].get(fid, {}).get("name", fid)
-                   for fid, st in c.production.items() if st.get("ratio", 1.0) < 0.99]
+                   for fid, st in c.production.items() if self._production_stopped(st)]
         if stopped:
             out.append(("停产：" + "、".join(stopped[:2]), VISUAL["orange"]))
+        partial = [COLONY_CFG["facilities"].get(fid, {}).get("name", fid)
+                   for fid, st in c.production.items() if self._production_partial(st)]
+        if partial:
+            out.append(("开工不足：" + "、".join(partial[:2]), VISUAL["orange"]))
         if c.alert > 0:
             out.append(("交战中", VISUAL["orange"]))
         if c.hp < c.max_hp * 0.60:
@@ -26094,7 +33090,9 @@ class Game:
         growth = self.colony_pop_growth(c)[0] * 30.0
         d = self.colony_defense_summary(c)
         stopped = [COLONY_CFG["facilities"].get(fid, {}).get("name", fid)
-                   for fid, st in c.production.items() if st.get("ratio", 1.0) < 0.99]
+                   for fid, st in c.production.items() if self._production_stopped(st)]
+        partial = [COLONY_CFG["facilities"].get(fid, {}).get("name", fid)
+                   for fid, st in c.production.items() if self._production_partial(st)]
         kpi_y = panel.top + 82
         gap = 12
         card_w = (x1 - x0 - gap * 3) // 4
@@ -26108,7 +33106,7 @@ class Game:
             surf, pygame.Rect(x0 + card_w + gap, kpi_y, card_w, 58), "净产出",
             f"{parts['total']:+.0f} G",
             f"设施 {parts['facility']:.0f} · 人口 {parts['pop']:.0f} · 贸易 {parts['trade']:.0f}",
-            accent=VISUAL["gold"], warn=VISUAL["orange"] if stopped else None)
+            accent=VISUAL["gold"], warn=VISUAL["orange"] if (stopped or partial) else None)
         self._draw_kpi_card(
             surf, pygame.Rect(x0 + (card_w + gap) * 2, kpi_y, card_w, 58), "流通",
             f"{c.accessibility:.2f}", f"链路 {len(c.links)} · 贸易 {parts['trade']:.0f} G/30s",
@@ -26137,7 +33135,7 @@ class Game:
 
         pygame.draw.line(surf, TUI["line"], (x0, panel.bottom - 44),
                          (x1, panel.bottom - 44), 1)
-        draw_text(surf, "↑↓ 选择   Enter 建造 / 升级   R 升级开发   P 姿态   右键 管理   C/ESC 返回",
+        draw_text(surf, "↑↓ 选择   Enter 建造 / 升级   R 升级开发   P 姿态   B 背包   右键 管理   C/ESC 返回",
                   FONT_MONO_S, TUI["subtle"], panel.centerx, panel.bottom - 32,
                   center=True)
 
@@ -26213,10 +33211,46 @@ class Game:
         """配方组：普通配方视为只有一组；variants 为可替代配方。"""
         return recipe.get("variants") or [recipe]
 
+    def _recipe_is_processing(self, recipe):
+        """是否加工配方：同时有投入与产出，产出由实际开工批次决定。"""
+        return any(var.get("in") and var.get("out")
+                   for var in self._recipe_variants(recipe))
+
+    def _recipe_batch_scale(self, var, lv):
+        """一组配方每周期满产时的批次/等级倍率（加工用 cap，其余用等级）。"""
+        if var.get("in") and var.get("out"):
+            return float(var.get("cap", 1.0)) * float(lv)
+        return float(lv)
+
+    @staticmethod
+    def _production_stopped(st):
+        if not st:
+            return False
+        ratio = float(st.get("ratio", 1.0))
+        if st.get("processing"):
+            return ratio <= 1e-9
+        return ratio < 0.99
+
+    @staticmethod
+    def _production_partial(st):
+        if not st or not st.get("processing"):
+            return False
+        ratio = float(st.get("ratio", 1.0))
+        return 1e-9 < ratio < 0.99
+
+    @staticmethod
+    def _recipe_actual_output_text(st):
+        parts = []
+        for rid, amt in (st.get("produced") or {}).items():
+            if amt > 1e-9 and rid in COLONY_RES_CFG:
+                parts.append(f"{COLONY_RES_CFG[rid]['name']} +{ui_num(amt)}")
+        return "、".join(parts)
+
     def _recipe_input_text(self, c, fid, lv, recipe):
         parts = []
         for var in self._recipe_variants(recipe):
-            txt = "、".join(f"{COLONY_RES_CFG[rid]['name']} {ui_num(q * lv)}"
+            scale = self._recipe_batch_scale(var, lv)
+            txt = "、".join(f"{COLONY_RES_CFG[rid]['name']} {ui_num(q * scale)}"
                            for rid, q in (var.get("in") or {}).items())
             if txt and txt not in parts:
                 parts.append(txt)
@@ -26225,9 +33259,10 @@ class Game:
     def _recipe_output_text(self, c, fid, lv, recipe):
         parts = []
         for var in self._recipe_variants(recipe):
+            scale = self._recipe_batch_scale(var, lv)
             txt = "、".join(
                 f"{COLONY_RES_CFG[rid]['name']} +"
-                f"{ui_num(q * lv * self.colony_output_mult(c, fid, rid))}"
+                f"{ui_num(q * scale * self.colony_output_mult(c, fid, rid))}"
                 for rid, q in (var.get("out") or {}).items())
             if txt:
                 parts.append(txt)
@@ -26247,11 +33282,24 @@ class Game:
             growth = self.colony_pop_growth(c)[0] * 30.0
             return (f"人口 {c.pop:.0f}/{cap_txt} · 增长 {growth:+.1f}/30s"
                     f" · 生活 {getattr(c, 'living', 0.0):.0%}"), TUI["inactive"]
+        if fid == "laboratory":
+            lv = max(1, int(lv))
+            st = c.production.get("laboratory")
+            need = self.research_lab_supply(lv)
+            out = self.research_lab_data(lv)
+            txt = f"科研数据 +{out:.1f} MB/30s · 需补给 {need:g}"
+            if st is None:
+                return "待首轮结算 · " + txt, TUI["subtle"]
+            if st.get("ratio", 1.0) < 0.99:
+                return (f"补给不足 {st.get('ratio', 1.0):.0%} · "
+                        f"数据 +{st.get('data', 0.0):.1f} MB"), VISUAL["orange"]
+            return txt, VISUAL["green"]
         recipe = spec.get("production") or {}
         variants = self._recipe_variants(recipe) if recipe else []
         has_out = any(var.get("out") for var in variants)
         st = c.production.get(fid)
-        stopped = st is not None and st.get("ratio", 1.0) < 0.99
+        stopped = self._production_stopped(st)
+        processing = self._recipe_is_processing(recipe) if recipe else False
         in_txt = self._recipe_input_text(c, fid, lv, recipe) if recipe else ""
         out_txt = self._recipe_output_text(c, fid, lv, recipe) if recipe else ""
         if fid in ("station", "patrol"):
@@ -26273,10 +33321,18 @@ class Game:
                     return "需求不足 · 缺 " + in_txt, VISUAL["orange"]
                 return "后勤充足 · " + in_txt, VISUAL["green"]
             txt = out_txt + " /30s"
-            if stopped:
-                return "缺料 · " + txt, VISUAL["orange"]
             if st is None:
                 return "待首轮结算 · " + txt, TUI["subtle"]
+            if processing:
+                if stopped:
+                    return "缺料停产 · " + in_txt, VISUAL["orange"]
+                if self._production_partial(st):
+                    actual = self._recipe_actual_output_text(st) or "无产出"
+                    return (f"开工 {st.get('ratio', 0.0):.0%} · "
+                            f"{actual} /30s"), VISUAL["orange"]
+                return txt, VISUAL["green"]
+            if stopped:
+                return "缺料 · " + txt, VISUAL["orange"]
             return txt, VISUAL["green"]
         if fid == "ground_defense":
             gd = GROUND_DEFENSE_CFG
@@ -26315,6 +33371,10 @@ class Game:
                     f"{gd['air_reach'][ia]:.0f}→{gd['air_reach'][b]:.0f}")
         if fid == "heavy_industry":
             return "提升舰船质量与武器品质"
+        if fid == "laboratory":
+            a, b = max(1, int(lv)), max(1, int(lv + 1))
+            return (f"数据 {self.research_lab_data(a):.1f}→{self.research_lab_data(b):.1f} MB/30s"
+                    f" · 补给 {self.research_lab_supply(a):g}→{self.research_lab_supply(b):g}")
         parts = []
         recipe = spec.get("production") or {}
         if recipe:
@@ -26370,6 +33430,19 @@ class Game:
             down = (flows.get("死亡", 0.0) + flows.get("迁出", 0.0)) * 30.0
             rows.append(("人口流动", f"出生/迁入 {up:+.1f} · 死亡/迁出 {down:+.1f} / 30s",
                          TUI["inactive"]))
+        elif fid == "laboratory":
+            need = self.research_lab_supply(lv)
+            out = self.research_lab_data(lv)
+            rows.append(("需求", f"补给 {need:g} / 30s", TUI["inactive"]))
+            rows.append(("产出", f"科研数据 +{out:.1f} MB / 30s", VISUAL["green"]))
+            st = c.production.get("laboratory")
+            if st is None:
+                rows.append(("状态", "首轮 30s 后结算", TUI["subtle"]))
+            elif st.get("ratio", 1.0) < 0.99:
+                rows.append(("状态", f"补给不足 · 开工率 {st.get('ratio', 1.0):.0%}",
+                             VISUAL["orange"]))
+            else:
+                rows.append(("状态", "运转正常 · 数据全局共享", VISUAL["green"]))
         else:
             if recipe:
                 ins = self._recipe_input_text(c, fid, lv, recipe)
@@ -26382,22 +33455,34 @@ class Game:
                 if st is None:
                     rows.append(("状态", "首轮 30s 后结算", TUI["subtle"]))
                 else:
+                    processing = self._recipe_is_processing(recipe)
+                    miss_list = list(st.get("missing", []))
                     if fid in ("station", "patrol"):
                         ready = self.colony_combat_readiness(c, fid)
                         short = ready < 0.99
+                        partial = False
                     else:
-                        short = st.get("ratio", 1.0) < 0.99
+                        short = self._production_stopped(st)
+                        partial = self._production_partial(st)
+                    if fid == "patrol" and st.get("ratio", 1.0) >= 0.99 \
+                            and clamp(getattr(c, "patrol_fuel_ratio", 1.0)) < 0.99:
+                        miss_list = ["fuel"]
+                    miss = "、".join(COLONY_RES_CFG.get(r, {}).get("name", r)
+                                    for r in miss_list) or "原料"
                     if short:
-                        miss_list = list(st.get("missing", []))
-                        if fid == "patrol" and st.get("ratio", 1.0) >= 0.99 \
-                                and clamp(getattr(c, "patrol_fuel_ratio", 1.0)) < 0.99:
-                            miss_list = ["fuel"]
-                        miss = "、".join(COLONY_RES_CFG.get(r, {}).get("name", r)
-                                        for r in miss_list) or "原料"
                         rows.append(("状态", f"后勤不足 · 缺 {miss}", VISUAL["orange"]))
+                    elif partial:
+                        actual = self._recipe_actual_output_text(st) or "无产出"
+                        rows.append(("状态",
+                                     f"原料不足 · 开工 {st.get('ratio', 0.0):.0%} · "
+                                     f"本次产出 {actual}", VISUAL["orange"]))
+                    elif processing and miss_list:
+                        rows.append(("状态", f"部分配方缺料 · 缺 {miss}",
+                                     VISUAL["orange"]))
                     elif outs:
                         eff = self.colony_industry_efficiency(c, fid)
-                        rows.append(("状态", f"运转正常 · 效率 ×{eff:.2f}",
+                        label = "运转正常（满产）" if processing else "运转正常"
+                        rows.append(("状态", f"{label} · 效率 ×{eff:.2f}",
                                      VISUAL["green"]))
                     else:
                         rows.append(("状态", "运转正常 · 原料充足", VISUAL["green"]))
@@ -26461,61 +33546,290 @@ class Game:
             rows.append(("管理员", AI_CORE_CFG[admin_id]["name"], VISUAL["green"]))
         return rows[:7]
 
+    def _cargo_count_text(self, n):
+        n = int(n)
+        if n >= 1000000:
+            return f"{n / 1000000:.1f}M"
+        if n >= 10000:
+            return f"{n / 10000:.1f}万"
+        return f"{n:,}"
+
+    def _draw_colony_cargo_grid(self, surf, block, c, side, mouse, entries, scroll):
+        pygame.draw.rect(surf, TUI["panel"], block)
+        pygame.draw.rect(surf, TUI["line"], block, 1)
+        info = self.colony_cargo
+        max_scroll = max(0, ((len(entries) + self.CARGO_COLS - 1)
+                             // self.CARGO_COLS) - self.CARGO_ROWS)
+        if side == "colony":
+            title = "殖民地背包"
+            sub = f"{len(entries)} 项 · 每种上限 {COLONY_CFG['stock_cap']:.0f}"
+        else:
+            title = "玩家背包"
+            sub = f"{len(entries)} 项"
+        if max_scroll > 0:
+            sub += f" · 第 {scroll + 1}/{max_scroll + 1} 页"
+        draw_text(surf, title, FONT_MONO, VISUAL["accent"],
+                  block.x + 12, block.y + 8)
+        ui_text_right(surf, sub, FONT_SMALL, TUI["subtle"],
+                      block.right - 12, block.y + 10)
+        grid_w = (self.CARGO_COLS * self.CARGO_CELL
+                  + (self.CARGO_COLS - 1) * self.CARGO_GAP)
+        gx = block.x + max(12, (block.width - grid_w) // 2)
+        gy = block.y + 42
+        total = self.CARGO_COLS * self.CARGO_ROWS
+        start = scroll * self.CARGO_COLS
+        visible = entries[start:start + total]
+        for i in range(total):
+            col = i % self.CARGO_COLS
+            row = i // self.CARGO_COLS
+            cell = pygame.Rect(gx + col * (self.CARGO_CELL + self.CARGO_GAP),
+                               gy + row * (self.CARGO_CELL + self.CARGO_GAP),
+                               self.CARGO_CELL, self.CARGO_CELL)
+            pygame.draw.rect(surf, TUI["panel_hi"], cell)
+            pygame.draw.rect(surf, shade(TUI["line"], 0.35), cell, 1)
+            if i >= len(visible):
+                continue
+            entry = visible[i]
+            icon = self.inv_icon(entry, self.CARGO_CELL - 26)
+            if icon is not None:
+                surf.blit(icon, icon.get_rect(
+                    center=(cell.centerx, cell.centery - 7)))
+            else:
+                pygame.draw.rect(surf, TUI["line"], (cell.centerx - 12,
+                                                     cell.centery - 20, 24, 24))
+            selected = (self.colony_cargo_sel == (side, entry["uid"]))
+            if selected:
+                pygame.draw.rect(surf, VISUAL["accent"], cell, 2)
+            elif cell.collidepoint(mouse):
+                pygame.draw.rect(surf, VISUAL["accent_hi"], cell, 1)
+            name = ui_fit_text(FONT_SMALL, entry.get("name", ""),
+                               self.CARGO_CELL - 10)
+            draw_text(surf, name, FONT_SMALL, TUI["text"],
+                      cell.x + 5, cell.y + self.CARGO_CELL - 19)
+            ui_text_right(surf, self._cargo_count_text(entry.get("count", 0)),
+                          FONT_MONO_S, VISUAL["text"],
+                          cell.right - 5, cell.y + 4)
+            self.colony_cargo_rects.append((side, entry["uid"], cell))
+        if not entries:
+            msg = "殖民地背包目前只存放资源" \
+                if side == "colony" else "背包里还没有物品"
+            draw_text(surf, msg, FONT_SMALL, TUI["subtle"],
+                      gx + grid_w // 2, gy + 96, center=True)
+        return max_scroll
+
+    def draw_colony_cargo_view(self, surf, panel, mouse):
+        c = self._colony_sel_object()
+        if c is None:
+            self.colony_view = "list"
+            return
+        x0 = panel.left + 24
+        x1 = panel.right - 24
+        info = self.colony_cargo
+        self.colony_cargo_rects = []
+        self.colony_cargo_tab_rects = []
+        self.colony_cargo_action_rects = []
+        self.colony_cargo_grids = {}
+
+        # ---- 顶部：返回、标题、页签、排序 ----
+        self.colony_back_rect = pygame.Rect(x0, panel.top + 10, 108, 28)
+        pygame.draw.rect(surf, TUI["panel_hi"], self.colony_back_rect)
+        pygame.draw.rect(surf, TUI["line"], self.colony_back_rect, 1)
+        draw_text(surf, "返回设施", FONT_S, TUI["inactive"],
+                  self.colony_back_rect.centerx,
+                  self.colony_back_rect.centery, center=True)
+        draw_text(surf, c.name, FONT_MONO_L, VISUAL["accent"],
+                  x0 + 122, panel.top + 7)
+        name_w = ui_text_w(FONT_MONO_L, c.name)
+        draw_text(surf, "· 殖民地背包", FONT_MONO, TUI["inactive"],
+                  x0 + 122 + name_w + 10, panel.top + 12)
+        tab_y = panel.top + 50
+        tx = x0
+        active_tab = info.get("tab", "all")
+        for tid, label in self.CARGO_TABS:
+            rect = pygame.Rect(tx, tab_y, 124, 30)
+            active = (tid == active_tab)
+            pygame.draw.rect(surf, TUI["selected"] if active else TUI["panel_hi"],
+                             rect)
+            pygame.draw.rect(surf, VISUAL["accent"] if active else TUI["line"],
+                             rect, 2 if active else 1)
+            draw_text(surf, label, FONT_SMALL,
+                      VISUAL["text"] if active else TUI["inactive"],
+                      rect.centerx, rect.centery, center=True)
+            self.colony_cargo_tab_rects.append(rect)
+            tx += 130
+        cur_sort = info.get("sort", "category")
+        sort_label = next((s[1] for s in self.CARGO_SORTS
+                           if s[0] == cur_sort), "类别")
+        self.colony_cargo_sort_rect = pygame.Rect(x1 - 168, tab_y, 168, 30)
+        pygame.draw.rect(surf, TUI["panel_hi"], self.colony_cargo_sort_rect)
+        pygame.draw.rect(surf, TUI["line"], self.colony_cargo_sort_rect, 1)
+        draw_text(surf, f"排序: {sort_label}  [F]", FONT_SMALL,
+                  TUI["inactive"], self.colony_cargo_sort_rect.centerx,
+                  self.colony_cargo_sort_rect.centery, center=True)
+
+        # ---- 两块背包 + 右侧详情 ----
+        top_y = panel.top + 92
+        block_h = (self.CARGO_ROWS * self.CARGO_CELL
+                   + (self.CARGO_ROWS - 1) * self.CARGO_GAP + 48)
+        detail_w = 330
+        block_w = x1 - x0 - detail_w - 14
+        top_block = pygame.Rect(x0, top_y, block_w, block_h)
+        bot_block = pygame.Rect(x0, top_y + block_h + 14, block_w, block_h)
+        detail_rect = pygame.Rect(x1 - detail_w, top_y, detail_w,
+                                  block_h * 2 + 14)
+        for side, block in (("colony", top_block), ("player", bot_block)):
+            entries = self.colony_cargo_entries(side, c)
+            max_scroll = max(0, ((len(entries) + self.CARGO_COLS - 1)
+                                 // self.CARGO_COLS) - self.CARGO_ROWS)
+            self.colony_cargo_scroll_max[side] = max_scroll
+            scroll = int(info.get("scroll", {}).get(side, 0))
+            scroll = max(0, min(max_scroll, scroll))
+            info.setdefault("scroll", {})[side] = scroll
+            self._draw_colony_cargo_grid(surf, block, c, side, mouse,
+                                         entries, scroll)
+            self.colony_cargo_grids[side] = block
+
+        # ---- 详情 / 转移按钮 ----
+        pygame.draw.rect(surf, TUI["panel"], detail_rect)
+        pygame.draw.rect(surf, TUI["line"], detail_rect, 1)
+        draw_text(surf, "物品详情", FONT_MONO_S, VISUAL["accent"],
+                  detail_rect.x + 14, detail_rect.y + 10)
+        sel = self._colony_cargo_validate_selection(c)
+        if sel is None:
+            draw_text(surf, "选择左侧物品查看详情", FONT_SMALL,
+                      TUI["subtle"], detail_rect.centerx,
+                      detail_rect.y + 86, center=True)
+            draw_text(surf, "选择资源后点击按钮，或拖到另一侧背包", FONT_SMALL,
+                      TUI["subtle"], detail_rect.centerx,
+                      detail_rect.y + 110, center=True)
+        else:
+            side, entry = sel
+            kind = entry.get("kind", "")
+            icon = self.inv_icon(entry, 72)
+            if icon is not None:
+                surf.blit(icon, (detail_rect.x + 14, detail_rect.y + 40))
+            draw_text(surf, ui_fit_text(FONT_MONO, entry.get("name", ""),
+                                        detail_rect.width - 128),
+                      FONT_MONO, VISUAL["text"],
+                      detail_rect.x + 114, detail_rect.y + 44)
+            draw_text(surf, self.INV_KIND_LABEL.get(kind, kind), FONT_SMALL,
+                      TUI["inactive"],
+                      detail_rect.x + 114, detail_rect.y + 72)
+            draw_text(surf, "来源: " + ("玩家背包" if side == "player"
+                                        else "殖民地背包"),
+                      FONT_SMALL, TUI["subtle"],
+                      detail_rect.x + 114, detail_rect.y + 96)
+            row_y = detail_rect.y + 150
+            if kind == "resource":
+                rid = entry["id"]
+                ccol = int(c.stock.get(rid, 0.0))
+                pcol = int(self.player.resource_cargo.get(rid, 0))
+                cap = float(COLONY_CFG["stock_cap"])
+                rows = [("殖民地背包", f"{ccol:,} 单位"),
+                        ("玩家背包", f"{pcol:,} 单位"),
+                        ("每种上限", f"{cap:.0f}")]
+            else:
+                rows = self.inv_detail(entry)
+                cap = float(COLONY_CFG["stock_cap"])
+            for label, value in rows:
+                draw_text(surf, label, FONT_SMALL, TUI["subtle"],
+                          detail_rect.x + 14, row_y)
+                ui_text_right(surf, str(value), FONT_MONO_S, VISUAL["text"],
+                              detail_rect.right - 14, row_y)
+                row_y += 24
+            pygame.draw.line(surf, TUI["line"],
+                             (detail_rect.x + 14, row_y + 4),
+                             (detail_rect.right - 14, row_y + 4), 1)
+            desc = self.inv_desc(entry)
+            if kind != "resource":
+                desc = ("殖民地背包目前只存放资源；该物品保留在玩家背包中。\n"
+                        + desc)
+            btn_top = detail_rect.bottom - 12 - 36 * 2 - 8
+            desc_y = row_y + 14
+            lines = wrap_text_px(desc, FONT_SMALL, detail_rect.width - 28)
+            max_lines = max(1, (btn_top - desc_y - 8) // 16)
+            for i, line in enumerate(lines[:max_lines]):
+                draw_text(surf, line, FONT_SMALL, TUI["inactive"],
+                          detail_rect.x + 14, desc_y + i * 16)
+            if kind == "resource":
+                rid = entry["id"]
+                ccol = int(c.stock.get(rid, 0.0))
+                pcol = int(self.player.resource_cargo.get(rid, 0))
+                room = int(max(0.0, cap - float(c.stock.get(rid, 0.0))))
+                can_dep = pcol > 0 and room > 0
+                can_wd = ccol > 0
+                if side == "player":
+                    acts = [("deposit1", "存入 1  [S]", can_dep),
+                            ("deposit_all", "全部存入  [D]", can_dep)]
+                else:
+                    acts = [("withdraw1", "取出 1  [W]", can_wd),
+                            ("withdraw_all", "全部取出  [A]", can_wd)]
+                for i, (action, label, enabled) in enumerate(acts):
+                    br = pygame.Rect(detail_rect.x + 14,
+                                     btn_top + i * 44,
+                                     detail_rect.width - 28, 36)
+                    self._draw_button(surf, br, label, enabled,
+                                      primary=(i == 0))
+                    self.colony_cargo_action_rects.append(
+                        (action, br, enabled))
+
+        # ---- 拖拽幽灵 ----
+        drag = self.colony_cargo_drag
+        if drag and drag.get("active"):
+            entry = self._colony_cargo_find(drag.get("side"),
+                                            drag.get("uid"), c)
+            if entry is not None:
+                px, py = drag.get("pos", mouse)
+                ghost = pygame.Rect(px - 34, py - 34, 68, 68)
+                pygame.draw.rect(surf, (10, 13, 18), ghost)
+                pygame.draw.rect(surf, VISUAL["accent"], ghost, 2)
+                gicon = self.inv_icon(entry, 54)
+                if gicon is not None:
+                    surf.blit(gicon, gicon.get_rect(center=ghost.center))
+                draw_text(surf, "松开以转移到另一侧背包", FONT_SMALL,
+                          VISUAL["accent_hi"], px, py + 38, center=True)
+
+        draw_text(surf, "1-4 页签  F 排序  S/D 存入  W/A 取出  Enter 全部转移  "
+                        "拖拽到对侧背包  B/ESC 返回设施  C 离开",
+                  FONT_MONO_S, TUI["subtle"], panel.centerx,
+                  panel.bottom - 28, center=True)
+
     def _draw_colony_stock_panel(self, surf, rect, c):
+        """殖民地资源不再直接列出：这里只展示背包入口与汇总。"""
         pygame.draw.rect(surf, TUI["panel"], rect)
         pygame.draw.rect(surf, TUI["line"], rect, 1)
-        draw_text(surf, "库存", FONT_MONO_S, VISUAL["accent"], rect.x + 10, rect.y + 5)
+        draw_text(surf, "殖民地背包", FONT_MONO_S, VISUAL["accent"],
+                  rect.x + 10, rect.y + 5)
         living = clamp(float(getattr(c, "living", 0.0)))
         lcol = (VISUAL["green"] if living >= 0.75 else
                 (VISUAL["orange"] if living >= 0.4 else VISUAL["red"]))
-        ui_text_right(surf, f"生活 {living:.0%} · 上限 {COLONY_CFG['stock_cap']:.0f}",
+        ui_text_right(surf, f"生活 {living:.0%} · 每种上限 {COLONY_CFG['stock_cap']:.0f}",
                       FONT_SMALL, lcol, rect.right - 10, rect.y + 6)
-        # 14 种物品：2 列 × 7 行，全部同屏可见（不再只显示前 6 种）。
-        cell_w = max(60, (rect.width - 22) // 2)
-        row_h = 18
-        for i, rid in enumerate(COLONY_RES_ORDER):
-            col = i % 2
-            row = i // 2
-            cell = pygame.Rect(rect.x + 8 + col * (cell_w + 6),
-                               rect.y + 24 + row * row_h, cell_w, row_h - 1)
-            pygame.draw.rect(surf, TUI["panel_hi"], cell)
-            spec = COLONY_RES_CFG[rid]
-            icon = self.res_icon(rid, 12)
+        total = sum(max(0.0, float(c.stock.get(rid, 0.0)))
+                    for rid in COLONY_RES_ORDER)
+        kinds = sum(1 for rid in COLONY_RES_ORDER
+                    if float(c.stock.get(rid, 0.0)) >= 1.0)
+        pygame.draw.rect(surf, TUI["panel_hi"],
+                         pygame.Rect(rect.x + 10, rect.y + 30, rect.width - 20, 66))
+        pygame.draw.rect(surf, TUI["line"],
+                         pygame.Rect(rect.x + 10, rect.y + 30, rect.width - 20, 66), 1)
+        icon = self.res_icon("goods", 40)
+        if icon is not None:
+            surf.blit(icon, (rect.x + 22, rect.y + 43))
+        draw_text(surf, f"已存放 {total:.0f} 单位", FONT_MONO,
+                  VISUAL["text"], rect.x + 76, rect.y + 38)
+        draw_text(surf, f"共 {kinds}/{len(COLONY_RES_ORDER)} 种资源 · 点击进入背包查看与搬运",
+                  FONT_SMALL, TUI["subtle"], rect.x + 76, rect.y + 62)
+        for i, rid in enumerate(COLONY_RES_ORDER[:10]):
+            icon = self.res_icon(rid, 14)
             if icon is not None:
-                surf.blit(icon, (cell.x + 2, cell.y + 2))
-                tx = cell.x + 16
-            else:
-                pygame.draw.rect(surf, spec["color"], (cell.x + 4, cell.y + 5, 5, 5))
-                tx = cell.x + 12
-            draw_text(surf, spec["name"], FONT_SMALL, TUI["subtle"], tx, cell.y + 2)
-            val = c.stock.get(rid, 0.0)
-            col_v = VISUAL["text"]
-            if rid == "food" and c.famine:
-                col_v = VISUAL["red"]
-            elif rid == "goods" and c.unrest:
-                col_v = VISUAL["orange"]
-            elif rid == "luxurygoods" and getattr(c, "short_luxury", False):
-                col_v = VISUAL["orange"]
-            elif rid == "drugs" and getattr(c, "short_drugs", False):
-                col_v = VISUAL["orange"]
-            t_in = float(getattr(c, "trade_in", {}).get(rid, 0.0))
-            t_out = float(getattr(c, "trade_out", {}).get(rid, 0.0))
-            mark = ""
-            arrow_col = col_v
-            if t_in > 0.01 and t_out > 0.01:
-                mark = "↕"
-                arrow_col = VISUAL["accent"]
-            elif t_in > 0.01:
-                mark = "↓"
-                arrow_col = VISUAL["green"]
-            elif t_out > 0.01:
-                mark = "↑"
-                arrow_col = VISUAL["orange"]
-            ui_text_right(surf, f"{val:.0f}", FONT_MONO_S, col_v,
-                          cell.right - (10 if mark else 3), cell.y + 1)
-            if mark:
-                draw_text(surf, mark, FONT_SMALL, arrow_col,
-                          cell.right - 9, cell.y + 2)
+                surf.blit(icon, (rect.x + 76 + i * 18, rect.y + 80))
+        self.colony_cargo_btn_rect = pygame.Rect(rect.x + 10, rect.y + 102,
+                                                 rect.width - 20, 30)
+        self._draw_button(surf, self.colony_cargo_btn_rect,
+                          "打开殖民地背包  [B]", True, primary=True)
+        draw_text(surf, "资源可在玩家背包与殖民地背包之间双向搬运",
+                  FONT_SMALL, TUI["subtle"], rect.x + 10, rect.y + 136)
 
     def _draw_colony_income_panel(self, surf, rect, c, parts):
         pygame.draw.rect(surf, TUI["panel"], rect)
@@ -26833,12 +34147,26 @@ class Game:
                                 flows.get("迁出", 0.0) * 30.0))
                 for _, tspec in c.trait_specs():
                     lines.append(f"· {tspec['name']}：{tspec['desc']}")
+            elif fid == "laboratory":
+                need = self.research_lab_supply(lv)
+                out = self.research_lab_data(lv)
+                lines.append(f"每 30s：消耗补给 {need:g} → 科研数据 +{out:.1f} MB（全局共享）")
+                st = c.production.get("laboratory")
+                if st is None:
+                    lines.append("首轮结算：30 秒后开始产出")
+                elif st.get("ratio", 1.0) < 0.99:
+                    lines.append(f"补给不足：开工率 {st.get('ratio', 1.0):.0%}，"
+                                 f"本次仅产出 {st.get('data', 0.0):.1f} MB")
+                else:
+                    lines.append("运转正常：补给已足额投入")
             recipe = spec.get("production")
             if recipe:
                 in_txt = self._recipe_input_text(c, fid, lv, recipe)
                 out_txt = self._recipe_output_text(c, fid, lv, recipe)
+                processing = self._recipe_is_processing(recipe)
                 if in_txt and out_txt:
-                    lines.append(f"投入 {in_txt} → 产出 {out_txt} / 30s")
+                    lines.append(f"满产投入 {in_txt} → 满产产出 {out_txt} / 30s"
+                                 f"（按实际投入折算）")
                 elif in_txt:
                     lines.append(f"运转需求 {in_txt} / 30s")
                 elif out_txt:
@@ -26846,12 +34174,25 @@ class Game:
                 st = c.production.get(fid)
                 if st is None:
                     lines.append("首轮结算：30 秒后开始生产")
-                elif st.get("ratio", 1.0) < 0.99:
+                else:
+                    ratio = st.get("ratio", 0.0)
                     miss = "、".join(COLONY_RES_CFG[r]["name"]
                                     for r in st.get("missing", [])) or "原材料"
-                    lines.append(f"停产：缺少 {miss}（开工率 {st.get('ratio', 0) * 100:.0f}%）")
-                else:
-                    lines.append("运转正常（原料充足）")
+                    if processing:
+                        if self._production_stopped(st):
+                            lines.append(f"缺料停产：缺少 {miss}（开工率 {ratio * 100:.0f}%）")
+                        elif self._production_partial(st):
+                            actual = self._recipe_actual_output_text(st) or "无产出"
+                            lines.append(f"原料不足：按实际投入开工 {ratio * 100:.0f}%，"
+                                         f"本次产出 {actual}")
+                        elif st.get("missing"):
+                            lines.append(f"部分配方缺料：缺少 {miss}（其余配方满产）")
+                        else:
+                            lines.append("运转正常（原料充足，满产）")
+                    elif ratio < 0.99:
+                        lines.append(f"停产：缺少 {miss}（开工率 {ratio * 100:.0f}%）")
+                    else:
+                        lines.append("运转正常（原料充足）")
                 if fid in ("station", "patrol"):
                     lines.append(f"后勤战备 {self.colony_combat_readiness(c, fid):.0%}")
                     lines.append(f"重武器加成 +{self.colony_heavy_weapons_bonus(c):.0%}")

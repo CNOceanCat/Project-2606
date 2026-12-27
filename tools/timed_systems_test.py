@@ -155,6 +155,24 @@ def main():
     assert abs(g2.production_queue[0]["remaining"] - q_rem) < 1e-6
     assert abs(g2.colonies[0].construction[0]["remaining"] - j_rem) < 1e-6
     print("[save] ok  queues restored")
+
+    # ---- 7. 主菜单未开局/未读档时关窗口不能覆盖旧存档（敌人强度“刷新”根因）----
+    import pygame  # noqa: E402
+    g.time = 4321.0
+    g.threat["level"] = 4
+    g.learn["version"] = 77
+    g._run_live = True
+    g.state = "playing"
+    assert g.save_game(silent=True)
+    menu = mod.Game()                       # 全新菜单世界（time=0、threat=0）
+    assert menu.state == "menu" and menu.time == 0.0
+    assert not menu.save_game(silent=True), "未开局世界不应允许存档"
+    assert not menu.handle_event(pygame.event.Event(pygame.QUIT))
+    g3 = mod.Game()
+    assert g3.load_game()
+    assert abs(g3.time - 4321.0) < 1e-6, "主菜单关窗口把旧存档覆盖了"
+    assert g3.threat["level"] == 4 and g3.learn["version"] == 77
+    print("[save] ok  menu quit keeps existing save")
     print("ALL OK")
 
 

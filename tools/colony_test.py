@@ -72,7 +72,7 @@ def main():
     g.colony_production_tick(c1)
     assert c1.production["refining"]["ratio"] == 0.0, c1.production
     assert c1.stock["metal"] == 0.0
-    c1.stock["ore"] = 100.0
+    c1.stock["ore"] = 4800.0
     g.colony_production_tick(c1)
     assert c1.production["refining"]["ratio"] >= 0.99, c1.production
     assert c1.stock["metal"] > 0.0, "有原料时冶炼厂应该产金属"
@@ -150,7 +150,7 @@ def main():
     assert c1.links or c2.links, "两座近距离殖民地之间应生成链路"
     kind = c1.links[0]["kind"] if c1.links else c2.links[0]["kind"]
     # 有货的伙伴可以给缺货的一方补货
-    c2.stock["ore"] = 400.0
+    c2.stock["ore"] = 40000.0
     c1.stock["ore"] = 0.0
     moved = g.colony_import(c1, "ore", 50.0)
     assert moved > 0.0, "邻接殖民地之间应能进口原料"

@@ -65,7 +65,7 @@ def main():
             p.pos + mod.Vector2(i * 40, 20), mod.Vector2(700, -120), 10, 2,
             color=(255, 220, 120), radius=3, shape="line", bullet_size=(14, 4)))
     g.spawn_particles(p.pos + mod.Vector2(120, 0), (255, 180, 90), 20, speed=200)
-    g.ruins = [{"pos": p.pos + mod.Vector2(260, 120), "t": 2.0}]
+    g.ruins = [{"pos": p.pos + mod.Vector2(260, 120), "t": 2.0, "type": "detector"}]
     g.shake = 0
     g.draw(mod.screen)
     mod.pygame.image.save(mod.screen, os.path.join(OUT, "01_combat.png"))
@@ -154,9 +154,47 @@ def main():
     g.draw(mod.screen)
     mod.pygame.image.save(mod.screen, os.path.join(OUT, "04_colony_menu.png"))
     g.colony_menu = None
+
+    # 殖民地背包：资源从殖民地界面移出，与玩家背包双向互动
+    g.player.resource_cargo = {"food": 18, "fuel": 42, "ore": 7,
+                               "rare": 3, "goods": 9}
+    g.handle_event(mod.pygame.event.Event(mod.pygame.KEYDOWN,
+                                          {"key": mod.pygame.K_b}))
+    g.colony_cargo_sel = ("player", "resource:food")
+    g.draw(mod.screen)
+    mod.pygame.image.save(mod.screen,
+                          os.path.join(OUT, "04_colony_cargo.png"))
+    g.handle_event(mod.pygame.event.Event(mod.pygame.KEYDOWN,
+                                          {"key": mod.pygame.K_ESCAPE}))
     g.close_colony()
     g.player.camera_zoom = 1.0
 
+    # 网格背包：总览 / 右键菜单 / 拖拽出售 / 核武页签
+    g.open_inventory()
+    g.draw(mod.screen)
+    idx, entry = g.inv_entry_by_uid("weapon:railgun_light")
+    if entry is not None:
+        g.inv_sel = idx
+        g.draw(mod.screen)
+        mod.pygame.image.save(mod.screen, os.path.join(OUT, "10_inventory.png"))
+        rect = next(r for _i, uid, r in g.inv_rects
+                    if uid == "weapon:railgun_light")
+        g.inv_menu = {"uid": entry["uid"], "pos": rect.center,
+                      "items": g.inv_build_menu(entry), "sel": 0}
+        g.draw(mod.screen)
+        mod.pygame.image.save(mod.screen,
+                              os.path.join(OUT, "10_inventory_menu.png"))
+        g.inv_menu = None
+        g.inv_drag = {"uid": entry["uid"], "start": rect.center,
+                      "pos": g.inv_drop_rect.center, "active": True}
+        g.draw(mod.screen)
+        mod.pygame.image.save(mod.screen,
+                              os.path.join(OUT, "10_inventory_drag.png"))
+        g.inv_drag = None
+    g.inv_set_tab(4)
+    g.draw(mod.screen)
+    mod.pygame.image.save(mod.screen, os.path.join(OUT, "10_inventory_nuke.png"))
+    g.close_inventory()
 
     # 商店 - 改装页
     g.open_shop()
@@ -177,9 +215,11 @@ def main():
     g.draw(mod.screen)
     mod.pygame.image.save(mod.screen, os.path.join(OUT, "08_menu.png"))
 
-    # 数据库（图鉴）
+    # 数据库（数据资源管理器）
     g.open_database()
-    g.db_sel = 0
+    g.explorer_navigate("LORE")
+    g.explorer_sel = 0
+    g.explorer_activate_item()
     g.draw(mod.screen)
     mod.pygame.image.save(mod.screen, os.path.join(OUT, "09_database.png"))
 
