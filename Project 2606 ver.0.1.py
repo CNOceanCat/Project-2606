@@ -56,6 +56,9 @@ def _ensure_dependencies():
                if not _is_installed(imp)]
     if not missing:
         print("[deps] 依赖完整")
+        print("// 客户端校验完整")
+        print("// 令牌验证成功")
+        print("// 服务器:#0 泰拉")
         return True
 
     failed = []
@@ -79,6 +82,7 @@ def _ensure_dependencies():
         return False
 
     print("[deps] 所有依赖安装完成 ✓")
+    print("令牌验证成功 服务器:#0 泰拉")
     return True
 
 
@@ -287,6 +291,13 @@ TEXTS = {
         "spg": "自行火炮", "arsenal": "武库舰", "mobile_launcher": "移动发射车",
         "normal": "突击单位", "elite": "精英单位", "boss": "旗舰",
         "base": "节点",
+        "engineer_squad": "工程兵分队", "minefield": "雷区",
+        "mobile_command": "机动指挥车", "spectrum_station": "频谱监测站",
+        "ew_command": "电子战指挥车", "air_defense_radar": "防空雷达车",
+        "antirad_drone": "反辐射无人机", "swarm_control": "蜂群控制车",
+        "suicide_drone": "自杀式无人机", "micro_recon": "微型侦察机",
+        "repair_squad": "抢修分队", "repair_drone": "维修无人机",
+        "ground_recon": "地面侦察分队",
     },
     "hud_threat": "威胁等级 {lv}/5  // {name}",
     "hud_perimeter": "防御圈 {dist:.0f} m",
@@ -579,6 +590,24 @@ BALANCE = {
     "awacs_link_range": 700.0,
     "data_node_detection": 400.0,              # 难度下调：原 460
     "data_node_link_range": 900.0,             # 难度下调：原 1050
+    # ---- 雷达被侦测范围（雷达反射特征 / 信号强度）----
+    # 判定规则：距离 ≤ 侦测方的雷达侦测范围 且 距离 ≤ 被侦测方的雷达被侦测范围，
+    # 两者取交集（min）。体积越大、信号越明显的单位，被侦测范围越大。
+    "enemy_detected_range_default": 800.0,
+    "enemy_detected_range_boss": 1200.0,
+    "enemy_detected_range": {
+        "normal": 520.0, "small": 420.0, "medium": 620.0, "elite": 900.0,
+        "frigate": 620.0, "destroyer": 780.0, "cruiser": 980.0, "carrier": 1200.0,
+        "fighter": 480.0, "strike": 500.0, "recon": 450.0, "ew": 480.0,
+        "awacs": 800.0, "data_node": 720.0,
+        "artillery": 560.0, "s300": 500.0, "phalanx": 480.0, "spg": 560.0,
+        "supply_center": 900.0, "mobile_factory": 1200.0, "command_center": 1050.0,
+        "engineer_squad": 420.0, "minefield": 360.0, "mobile_command": 620.0,
+        "spectrum_station": 560.0, "ew_command": 520.0, "air_defense_radar": 620.0,
+        "antirad_drone": 320.0, "swarm_control": 560.0, "suicide_drone": 300.0,
+        "micro_recon": 300.0, "repair_squad": 420.0, "repair_drone": 340.0,
+        "ground_recon": 380.0,
+    },
     "enemy_info_memory": 2.2,                  # 难度下调：原 3.2 → 情报留得更短
     "enemy_wander_speed_mult": 0.60,           # 难度下调：原 0.85 → 恢复慢悠悠
     "enemy_wander_reach_dist": 40.0,
@@ -1772,6 +1801,9 @@ EQUIP_CFG = {
     "radar": {
         # 搜索范围超出屏幕：最小缩放(0.55)时屏幕半对角线约 1334m
         "range": 1500.0, "sweep_speed": 2.2, "lock_duration": 3.0, "range_up": 150.0,
+        # 被雷达侦测范围（玩家母舰自身的雷达反射特征）：敌方雷达需同时满足
+        # 自身雷达范围与玩家此值才会发现玩家；距离 ≤ min(两者) 才被发现。
+        "detected_range": 1000.0,
         # 雷达转速升级：每级 +30% 旋转速度；满级转为相控阵雷达（电子扫描、全向锁定）
         "sweep_up_mult": 1.30, "phased_level": 5,
         "phased_sweep_mult": 2.0, "phased_lock_mult": 2.0,
@@ -2002,6 +2034,14 @@ DIRECTOR = {
     "allow_base": 10.0,            # 难度下调：原 16.0 → 预算基数更低
     "allow_per_sec": 0.5,         # 难度下调：原 0.85 → 时间项增长更慢
     "allow_power": 0.15,           # 难度下调：原 0.30 → 战力折算更低
+    # 开局保底：前 early_time 秒内，若玩家附近（或编入野战舰队）的战力低于 early_allow，
+    # 即使总预算被远处基地网络占满也补刷一拍，避免开局前几分钟没有敌人。
+    "early_time": 240.0,
+    "early_allow": 16.0,
+    "early_standoff": 340.0,       # 开局保底巡逻队的交战距离：压到屏幕内，玩家立刻能发现
+    "early_spawn_distance": 650.0, # 开局保底巡逻队的出生距离：离玩家近，几秒内就能接敌
+    "early_interval": 3.0,         # 开局阶段的刷怪间隔（秒）：比常态更快，保证画面里一直有敌人
+    "field_radius": 3200.0,        # 判定"近场敌军"的距离
     "power_per_extra": 140.0,      # 难度下调：原 90 → 每拍多刷 1 个所需的战力更高
     "max_batch": 5,                # 难度下调：原 7 → 单拍刷怪上限降低
     "relief_drop": 0.20,           # 难度下调：原 0.30 → 掉血更容易触发放松
@@ -2235,55 +2275,92 @@ RESEARCH_CFG = {
          "desc": "推进殖民地工业自动化，提高工业产出。",
          "effect": "殖民地工业产出 +10%。", "cost": 110, "time": 80,
          "prereqs": ["efficient_production"], "x": 0.69, "y": 0.08, "glyph": "自"},
-        # ---------------- 理论：8 项，只限制 16 项可重复强化 ----------------
+        # ---------------- 应用：新增 3 项高阶增益 ----------------
+        {"id": "smart_factory", "name": "智能工厂", "tab": "applied", "tag": "工业",
+         "desc": "以自适应排产与预测性维护把工业自动化推向全链路，进一步提高工业产出。",
+         "effect": "殖民地工业产出 +10%。", "cost": 150, "time": 110,
+         "prereqs": ["industrial_auto"], "x": 0.90, "y": 0.08, "glyph": "厂"},
+        {"id": "orbital_farming", "name": "轨道农业", "tab": "applied", "tag": "社会",
+         "desc": "在轨道温室中稳定生产食品与药品，降低殖民地居民对日用品、奢侈品与药物的依赖。",
+         "effect": "日用品、奢侈品与药物需求 -10%。", "cost": 140, "time": 100,
+         "prereqs": ["livelihood"], "x": 0.90, "y": 0.62, "glyph": "农"},
+        {"id": "readiness_drill", "name": "后勤整备", "tab": "applied", "tag": "战斗",
+         "desc": "优化战备物资的分配与维修流程，减缓长时间接战时的战备值消耗。",
+         "effect": "接战时战备值衰减速度 -10%。", "cost": 140, "time": 100,
+         "prereqs": ["tactical_supply"], "x": 0.90, "y": 0.78, "glyph": "备"},
+        # ---------------- 理论：三阶 12 项，只限制 16 项可重复强化 ----------------
         {"id": "survival_theory", "name": "生存理论", "tab": "theory", "tag": "理论",
          "desc": "系统研究舰体结构、护盾与装甲的协同设计，建立生存理论体系。",
          "effect": "结构强化、护盾扩容上限 7；护盾回充上限 4；装甲强化上限 6。",
          "cost": 55, "time": 40, "prereqs": ["standard"],
-         "x": 0.12, "y": 0.28, "glyph": "盾",
+         "x": 0.12, "y": 0.18, "glyph": "盾",
          "caps": {"hp_up": 7, "shield_up": 7, "shield_regen": 4, "armor_up": 6}},
         {"id": "survival_theory_ii", "name": "高等生存理论", "tab": "theory", "tag": "理论",
          "desc": "在生存理论基础上推演极端工况，进一步释放舰体与护盾的强化潜力。",
          "effect": "结构强化、护盾扩容上限 10；护盾回充上限 6；装甲强化上限 8。",
          "cost": 120, "time": 85, "prereqs": ["survival_theory"],
-         "x": 0.34, "y": 0.28, "glyph": "盾",
+         "x": 0.38, "y": 0.18, "glyph": "盾",
          "caps": {"hp_up": 10, "shield_up": 10, "shield_regen": 6, "armor_up": 8}},
+        {"id": "survival_theory_iii", "name": "尖端生存理论", "tab": "theory", "tag": "理论",
+         "desc": "结合实弹与能量武器的毁伤数据重构防护体系，把舰体与护盾强化推到理论极限。",
+         "effect": "结构强化、护盾扩容上限 13；护盾回充上限 8；装甲强化上限 10。",
+         "cost": 220, "time": 140, "prereqs": ["survival_theory_ii"],
+         "x": 0.64, "y": 0.18, "glyph": "盾",
+         "caps": {"hp_up": 13, "shield_up": 13, "shield_regen": 8, "armor_up": 10}},
         {"id": "firepower_theory", "name": "火力理论", "tab": "theory", "tag": "理论",
          "desc": "研究弹道武器的装填、射控与弹道学，为火力强化提供理论边界。",
          "effect": "弹道伤害、弹道射速上限 6；弹道射程上限 4。",
          "cost": 55, "time": 40, "prereqs": ["standard"],
-         "x": 0.58, "y": 0.28, "glyph": "火",
+         "x": 0.12, "y": 0.40, "glyph": "火",
          "caps": {"ballistic_dmg": 6, "ballistic_cd": 6, "ballistic_rng": 4}},
         {"id": "firepower_theory_ii", "name": "高等火力理论", "tab": "theory", "tag": "理论",
          "desc": "以火控数据与高超音速弹道试验推进火力理论，突破现有强化上限。",
          "effect": "弹道伤害、弹道射速上限 8；弹道射程上限 6。",
          "cost": 120, "time": 85, "prereqs": ["firepower_theory"],
-         "x": 0.80, "y": 0.28, "glyph": "火",
+         "x": 0.38, "y": 0.40, "glyph": "火",
          "caps": {"ballistic_dmg": 8, "ballistic_cd": 8, "ballistic_rng": 6}},
+        {"id": "firepower_theory_iii", "name": "尖端火力理论", "tab": "theory", "tag": "理论",
+         "desc": "把高能装药、极限射速与远程弹道试验整合成完整体系，全面突破火力强化上限。",
+         "effect": "弹道伤害、弹道射速上限 10；弹道射程上限 8。",
+         "cost": 220, "time": 140, "prereqs": ["firepower_theory_ii"],
+         "x": 0.64, "y": 0.40, "glyph": "火",
+         "caps": {"ballistic_dmg": 10, "ballistic_cd": 10, "ballistic_rng": 8}},
         {"id": "drone_theory", "name": "无人系统理论", "tab": "theory", "tag": "理论",
          "desc": "研究无人作战单元的编队、能源与回收技术，为无人系统强化提供依据。",
          "effect": "浮游炮、光环、吸能上限 6；舰载机伤害、冷却上限 3。",
          "cost": 55, "time": 40, "prereqs": ["standard"],
-         "x": 0.12, "y": 0.70, "glyph": "机",
+         "x": 0.12, "y": 0.62, "glyph": "机",
          "caps": {"orb": 6, "aura": 6, "lifesteal": 6, "lpc_dmg": 3, "lpc_cd": 3}},
         {"id": "drone_theory_ii", "name": "高等无人系统理论", "tab": "theory", "tag": "理论",
          "desc": "通过大规模集群试验提升无人系统协同效率，进一步释放强化空间。",
          "effect": "浮游炮、光环、吸能上限 8；舰载机伤害、冷却上限 5。",
          "cost": 120, "time": 85, "prereqs": ["drone_theory"],
-         "x": 0.34, "y": 0.70, "glyph": "机",
+         "x": 0.38, "y": 0.62, "glyph": "机",
          "caps": {"orb": 8, "aura": 8, "lifesteal": 8, "lpc_dmg": 5, "lpc_cd": 5}},
+        {"id": "drone_theory_iii", "name": "尖端无人系统理论", "tab": "theory", "tag": "理论",
+         "desc": "以集群自主协同与极限回收试验完善无人系统理论，进一步解除无人装备的强化瓶颈。",
+         "effect": "浮游炮、光环、吸能上限 10；舰载机伤害、冷却上限 7。",
+         "cost": 220, "time": 140, "prereqs": ["drone_theory_ii"],
+         "x": 0.64, "y": 0.62, "glyph": "机",
+         "caps": {"orb": 10, "aura": 10, "lifesteal": 10, "lpc_dmg": 7, "lpc_cd": 7}},
         {"id": "logistics_theory", "name": "后勤理论", "tab": "theory", "tag": "理论",
          "desc": "研究战场拾取、雷达与防护设备的后勤保障效率。",
          "effect": "拾取范围、雷达范围、雷达扫描、照明弹冷却上限 3。",
          "cost": 55, "time": 40, "prereqs": ["standard"],
-         "x": 0.58, "y": 0.70, "glyph": "勤",
+         "x": 0.12, "y": 0.84, "glyph": "勤",
          "caps": {"pickup": 3, "radar_range": 3, "radar_sweep": 3, "flare_cd": 3}},
         {"id": "logistics_theory_ii", "name": "高等后勤理论", "tab": "theory", "tag": "理论",
          "desc": "建立标准化后勤体系，提升辅助设备的使用上限。",
          "effect": "拾取范围、雷达范围、雷达扫描、照明弹冷却上限 5。",
          "cost": 120, "time": 85, "prereqs": ["logistics_theory"],
-         "x": 0.80, "y": 0.70, "glyph": "勤",
+         "x": 0.38, "y": 0.84, "glyph": "勤",
          "caps": {"pickup": 5, "radar_range": 5, "radar_sweep": 5, "flare_cd": 5}},
+        {"id": "logistics_theory_iii", "name": "尖端后勤理论", "tab": "theory", "tag": "理论",
+         "desc": "把自动化补给与全域探测网络纳入后勤体系，为辅助设备提供更高强化上限。",
+         "effect": "拾取范围、雷达范围、雷达扫描、照明弹冷却上限 7。",
+         "cost": 220, "time": 140, "prereqs": ["logistics_theory_ii"],
+         "x": 0.64, "y": 0.84, "glyph": "勤",
+         "caps": {"pickup": 7, "radar_range": 7, "radar_sweep": 7, "flare_cd": 7}},
         # ---------------- 装备蓝图：5 项 ----------------
         {"id": "bp_ballistics", "name": "实弹武器蓝图", "tab": "equipment", "tag": "装备",
          "desc": "绘制实弹武器生产线图纸，解锁两件新型实弹武器在商店的生产资格。",
@@ -2353,14 +2430,16 @@ RESEARCH_PLAYER_MULS = {
     "rapid_reload": {"ballistic_cd_mult": 1.0 / 1.05},
     "fighter_control": {"lpc_damage_mult": 1.08},
     "shield_flow": {"shield_regen": 1.10},
+    "readiness_drill": {"cr_decay_mult": 0.90},
 }
 
 RESEARCH_BONUSES = {
     "construction_time": {"rail_prefab": 0.10},
     "research_output": {"colonial_academy": 0.25, "research_collab": 0.15},
-    "industry_output": {"efficient_production": 0.15, "industrial_auto": 0.10},
+    "industry_output": {"efficient_production": 0.15, "industrial_auto": 0.10,
+                        "smart_factory": 0.10},
     "population_growth": {"pop_management": 0.10, "colony_admin": 0.10},
-    "living_need": {"livelihood": 0.15},
+    "living_need": {"livelihood": 0.15, "orbital_farming": 0.10},
     "facility_cost": {"orbital_industry": 0.15},
 }
 
@@ -3053,6 +3132,22 @@ ENEMY_WARFARE_CFG = {
         "micro_speed": 215.0,
         "micro_circle": 360.0,
         "micro_recon_bonus": 0.12,
+    },
+    # ---- 绘制层级：普通单位走几何体；下列单位承担建制能力，走抽象符号 + 能力可视化 ----
+    "display": {
+        "styles": {
+            "mobile_command": "c2",
+            "spectrum_station": "spectrum",
+            "ew_command": "jamming",
+            "air_defense_radar": "radar",
+            "swarm_control": "swarm",
+            "engineer_squad": "engineer",
+            "repair_squad": "repair",
+            "repair_drone": "repair",
+            "minefield": "hazard",
+        },
+        "sweep_speed": 3.0,          # 与预警机扫描线同速
+        "ability_ring_max_px": 900,  # 与预警机共享圈相同的屏显上限
     },
 }
 
@@ -5409,6 +5504,9 @@ class Squad:
             except Exception:
                 self.local_action = "ADVANCE"
         standoff = SQUAD_CFG["standoff"].get(self.state, 520.0)
+        # 开局保底：前 early_time 秒内让巡逻队压到屏幕内交战距离，避免玩家四处找敌
+        if getattr(game, "time", 0.0) < DIRECTOR.get("early_time", 0.0):
+            standoff = min(standoff, DIRECTOR.get("early_standoff", standoff))
         dvec = ppos - self.anchor
         dist = dvec.length()
         # 未接敌时：近处（1500 内）的波次照常压上；远处巡逻队留在锚点游弋，
@@ -5538,6 +5636,11 @@ class Enemy(Entity):
         else:
             self.detection_range = BALANCE["enemy_base_detection"]
             self.link_range = BALANCE["enemy_base_link_range"]
+        # 被雷达侦测范围（雷达反射特征）：侦测方需同时满足自身雷达范围与目标此值
+        det_cfg = BALANCE.get("enemy_detected_range") or {}
+        self.radar_detected_range = float(
+            BALANCE["enemy_detected_range_boss"] if is_boss
+            else det_cfg.get(kind, BALANCE["enemy_detected_range_default"]))
         self.has_player_info = False
         self.last_known_pos = None
         self.info_timer = 0.0
@@ -5627,6 +5730,15 @@ class Enemy(Entity):
         self.m11_report_cd = 0.0
         self.m11_self_defense_until = 0.0
 
+    @property
+    def radar_detect_range(self):
+        """雷达侦测范围（与 detection_range 同义，供感知判定统一命名）。"""
+        return self.detection_range
+
+    @radar_detect_range.setter
+    def radar_detect_range(self, value):
+        self.detection_range = float(value)
+
     def to_dict(self):
         return {
             "pos": [self.pos.x, self.pos.y],
@@ -5640,6 +5752,7 @@ class Enemy(Entity):
             "ammo": self.ammo, "max_ammo": self.max_ammo,
             "fleet_id": self.fleet_id, "anchor": [self.anchor.x, self.anchor.y],
             "supply_stock": self.supply_stock,
+            "radar_detected_range": self.radar_detected_range,
             "is_base": getattr(self, "is_base", False),
             "base_name": getattr(self, "base_name", ""),
             "base_fac": dict(getattr(self, "base_fac", {}) or {}),
@@ -5662,6 +5775,8 @@ class Enemy(Entity):
         e.base_name = d.get("base_name", "")
         e.base_fac = dict(d.get("base_fac", {}) or {})
         e.net_level = int(d.get("net_level", 0) or 0)
+        e.radar_detected_range = float(
+            d.get("radar_detected_range", e.radar_detected_range))
         if e.is_base:
             e.speed = 0.0; e.role = "base"; e.is_high_value = True
             e.weapons = []; e.is_aircraft = False
@@ -5985,6 +6100,11 @@ class Beam(Entity):
         self.end = Vector2(origin)
         self.phase = random.uniform(0.0, math.tau)
         self.width = float(self.spec.get("width", 3.0))
+        # 光束音效随光束生命周期启停（见 Game._start_beam_sound）
+        self.sound_channel = None
+        self.sound_rel = None
+        self.sound_loop = False
+        self.sound_volume = 0.0
 
     def origin_from(self, source):
         d = Vector2(math.cos(self.angle), math.sin(self.angle))
@@ -6395,6 +6515,7 @@ class Player:
         self.base_turn_rate = turret_turn_rate(BASE_WEAPON)
         self.camera_zoom = c["camera_zoom"]
         self.radar_angle = 0.0; self.radar_range = EQUIP_CFG["radar"]["range"]
+        self.radar_detected_range = EQUIP_CFG["radar"]["detected_range"]
         self.radar_sweep_mult = 1.0; self.radar_phased = 0.0
         self.radar_locked = {}; self.rwr_threats = []
         # 雷达接触缓存：只记录扫描线最近一次扫过时的位置，不跟随敌人实时移动。
@@ -6411,6 +6532,7 @@ class Player:
         self.shield_hit_angle = 0.0
         self.hp_regen = 0.0
         self.control_mode = "ship"     # ship = 母舰惯性 / arcade = 普通街机
+        self.takeover = False          # True = 鼠标接管武器方向
         # ---- 幅能（Flux）：开火与受击共用的能量池 ----
         self.flux_capacity = FLUX_CFG["capacity"]
         self.flux = 0.0
@@ -6421,6 +6543,9 @@ class Player:
         self.speed_mult = 1.0
 
         # ---- 装配：库存 / 槽位 / OP / HullMod ----
+        # 战备值倍率需要先有运行时字段，recompute_stats 才会把
+        # base_attrs / 船插 / 科研层的结果写回。
+        self.cr_peak_mult = 1.0; self.cr_decay_mult = 1.0
         self.base_attrs = {
             "max_hp": self.max_hp, "max_shield": self.max_shield,
             "shield_regen": self.shield_regen, "shield_regen_delay": self.shield_regen_delay,
@@ -6430,6 +6555,7 @@ class Player:
             "melee_damage_mult": 1.0,
             "lpc_damage_mult": 1.0, "lpc_cooldown_mult": 1.0,
             "pickup_range": self.pickup_range, "radar_range": self.radar_range,
+            "radar_detected_range": self.radar_detected_range,
             "radar_sweep_mult": 1.0, "radar_phased": 0.0,
             "flare_cd_mult": 1.0, "light_cannon_dmg_mult": 1.0,
             "flux_capacity": self.flux_capacity,
@@ -6819,11 +6945,13 @@ class Player:
             "ballistic_range_bonus": self.ballistic_range_bonus,
             "camera_zoom": self.camera_zoom,
             "radar_range": self.radar_range,
+            "radar_detected_range": self.radar_detected_range,
             "flare_cd_mult": self.flare_cd_mult,
             "shop_purchases": self.shop_purchases,
             "facing": [self.facing.x, self.facing.y],
             "hp_regen": self.hp_regen,
             "control_mode": self.control_mode,
+            "takeover": bool(getattr(self, "takeover", False)),
             "owned_weapons": self.owned_weapons,
             "owned_hullmods": self.owned_hullmods,
             "resource_cargo": {k: int(v) for k, v in self.resource_cargo.items()
@@ -6881,6 +7009,8 @@ class Player:
         self.ballistic_range_bonus = d.get("ballistic_range_bonus", 0.0)
         self.camera_zoom = d.get("camera_zoom", 1.0)
         self.radar_range = d.get("radar_range", EQUIP_CFG["radar"]["range"])
+        self.radar_detected_range = d.get(
+            "radar_detected_range", EQUIP_CFG["radar"]["detected_range"])
         self.flare_cd_mult = d.get("flare_cd_mult", 1.0)
         self.shop_purchases = d.get("shop_purchases", {})
         f = d.get("facing")
@@ -6890,6 +7020,7 @@ class Player:
         self.control_mode = d.get("control_mode", "ship")
         if self.control_mode not in Player.CONTROL_MODES:
             self.control_mode = "ship"
+        self.takeover = bool(d.get("takeover", False))
         self.velocity = Vector2(0.0, 0.0)
         self.angular_velocity = 0.0
 
@@ -6916,6 +7047,9 @@ class Player:
             self.radar_range = (EQUIP_CFG["radar"]["range"]
                                 + EQUIP_CFG["radar"]["range_up"] * lv)
             self.base_attrs["radar_range"] = self.radar_range
+        if "radar_detected_range" not in ba:
+            # 旧存档：补上被雷达侦测范围，走 base_attrs 以兼容后续改装/科研修正
+            self.base_attrs["radar_detected_range"] = self.radar_detected_range
         mounts = d.get("mounts")
         if mounts:
             self.mounts = [dict(m) for m in mounts]
@@ -7698,6 +7832,7 @@ class SoundBank:
         self.enabled = False
         self.cache = {}
         self.last = {}
+        self.voices = set()             # 由外部托管、需要按寿命停止的声道（光束音）
         self.volume = 0.55
         self.user_volume = 1.0          # 设置里的主音量（0..1）
         try:
@@ -7740,6 +7875,53 @@ class SoundBank:
             return
         self.play(os.path.join(folder, random.choice(names)), volume=volume,
                   throttle=throttle)
+
+    def play_voice(self, rel, volume=1.0, loop=False, throttle=0.0):
+        """在独立声道上播放并返回声道句柄；loop=True 时循环直到 stop_voice。"""
+        if not self.enabled:
+            return None
+        now = time_module.time()
+        if throttle > 0.0 and now - self.last.get(rel, 0.0) < throttle:
+            return None
+        self.last[rel] = now
+        snd = self._load(rel)
+        if snd is None:
+            return None
+        try:
+            ch = pygame.mixer.find_channel(False)
+            if ch is None:
+                return None
+            ch.set_volume(max(0.0, min(1.0, volume * self.volume * self.user_volume)))
+            ch.play(snd, loops=-1 if loop else 0)
+            self.voices.add(ch)
+            return ch
+        except Exception:
+            return None
+
+    def voice_busy(self, channel):
+        if channel is None or not self.enabled:
+            return False
+        try:
+            return channel.get_busy()
+        except Exception:
+            return False
+
+    def stop_voice(self, channel, fade_ms=80):
+        if channel is None or not self.enabled:
+            return
+        self.voices.discard(channel)
+        try:
+            if channel.get_busy():
+                if fade_ms > 0:
+                    channel.fadeout(fade_ms)
+                else:
+                    channel.stop()
+        except Exception:
+            pass
+
+    def stop_all_voices(self, fade_ms=60):
+        for ch in list(self.voices):
+            self.stop_voice(ch, fade_ms)
 
 
 # ============================================================
@@ -8006,7 +8188,7 @@ class Console:
         self.open = False
         self.text = ""
         self.cursor = 0
-        self.log = [("dim", "控制台就绪 · help 查看命令 · Tab 补全 · ↑↓ 历史 · F1/ESC 关闭")]
+        self.log = [("dim", "控制台就绪 help 查看命令 Tab 补全 ↑↓ 历史  F1/ESC 关闭")]
         self.history = []
         self.hist_idx = 0
         self.hist_draft = ""
@@ -10155,6 +10337,7 @@ class Game:
         self.player = Player((0, 0))
         self.player.control_mode = getattr(self, "control_mode", "ship")
         self.enemies = []; self.projectiles = []; self.gems = []
+        self._stop_all_beam_sounds(0)
         self.beams = []
         self.particles = []; self.orb_positions = []
         self.flares = []; self.enemy_missiles = []; self.frags = []; self.ricochets = []
@@ -11963,7 +12146,7 @@ class Game:
             if w["age"] >= float(w.get("ttl", cfg["wreck_lifetime"])):
                 continue
             if self.player.pos.distance_to(w["pos"]) <= float(cfg["player_pickup_radius"]):
-                self.gold += float(cfg["player_wreck_gold"])
+                self.player.gold += float(cfg["player_wreck_gold"])
                 self.toast = "// 回收敌方残骸：+" + str(int(cfg["player_wreck_gold"])) + " 金"
                 self.toast_timer = 1.8
                 continue
@@ -15069,11 +15252,11 @@ class Game:
             if event.key == pygame.K_SLASH:
                 self._set_research_search_focus(True)
                 return True
-            return False
+            return True
 
         if event.type == pygame.TEXTINPUT:
             if not getattr(self, "research_search_focus", False):
-                return False
+                return True
             text = getattr(event, "text", "") or getattr(event, "unicode", "")
             if not text:
                 return True
@@ -15092,7 +15275,7 @@ class Game:
                 self.close_research()
                 return True
             if event.button != 1:
-                return False
+                return True
             pos = event.pos
             if self.research_close_rect.collidepoint(pos):
                 self.close_research()
@@ -15166,11 +15349,11 @@ class Game:
                 if rect.collidepoint(pos):
                     self._research_click_node(nid)
                     return True
-            return False
+            return True
 
         if event.type == pygame.MOUSEBUTTONUP:
             if event.button != 1 or self._research_drag is None:
-                return False
+                return True
             drag = self._research_drag
             self._research_drag = None
             if drag.get("moved"):
@@ -15182,7 +15365,7 @@ class Game:
 
         if event.type == pygame.MOUSEMOTION:
             if self._research_drag is None:
-                return False
+                return True
             sx, sy = self._research_drag.get("start", (0, 0))
             if abs(event.pos[0] - sx) + abs(event.pos[1] - sy) > 6:
                 self._research_drag["moved"] = True
@@ -15206,9 +15389,9 @@ class Game:
                     changed = True
             if changed:
                 self._research_refresh_rects()
-            return bool(changed)
+            return True
 
-        return False
+        return True
 
     def _research_click_node(self, nid):
         if nid not in RESEARCH_NODES:
@@ -20936,6 +21119,8 @@ class Game:
                 self.use_supply(); return True
             if event.key == KEYS["flare"] and self.state == "playing":
                 self.fire_flare(); return True
+            if event.key == pygame.K_v and self.state == "playing":
+                self.toggle_takeover(); return True
             if self.state in ("playing", "dead"):
                 if self.dev.handle_key(event.key, self): return True
             if event.key == pygame.K_ESCAPE:
@@ -24276,6 +24461,8 @@ class Game:
                     getattr(self, "kills", 0), p.gold, self.threat.get("level", 0),
                     len(getattr(self, "enemies", []))))
         self.dev.fps = clock.get_fps()
+        if self.state != "playing" or self.paused:
+            self._stop_all_beam_sounds()
         if self.save_flash > 0: self.save_flash = max(0.0, self.save_flash - dt)
         if self.toast_timer > 0: self.toast_timer -= dt
         if self.archive_toast_timer > 0: self.archive_toast_timer -= dt
@@ -24435,8 +24622,11 @@ class Game:
         self.spawn_timer -= dt * d["spawn_rate"] * rate_mult * self.threat_mult("spawn")
         self.update_director(dt)
         if self.spawn_timer <= 0:
-            self.spawn_timer = max(SPAWN["min_interval"],
-                                   SPAWN["base_interval"] - self.time * SPAWN["interval_decay"])
+            interval = max(SPAWN["min_interval"],
+                           SPAWN["base_interval"] - self.time * SPAWN["interval_decay"])
+            if self.time < DIRECTOR["early_time"] and DIRECTOR["enabled"]:
+                interval = min(interval, DIRECTOR["early_interval"])
+            self.spawn_timer = interval
             self.director_spawn()
         # 阶段 P2 起：定期派猎杀队直奔玩家
         if self.phase >= 2 and self.time >= self.next_hunt_time:
@@ -24492,9 +24682,27 @@ class Game:
         return base * (1.0 + DIRECTOR["power_per_level"]
                        * max(0, int(getattr(e, "level", 1) or 1) - 1))
 
+    def _is_field_enemy(self, e):
+        """是否属于"当前压在玩家战场上"的近场敌军（供开局保底刷怪判定用）。"""
+        if getattr(e, "dead", False):
+            return False
+        # 预警机/舰载机不算"压在玩家脸上的地面巡逻队"：它们本来就在轨道上绕飞，
+        # 计入会把开局保底预算吃满，导致巡逻队停刷。
+        if getattr(e, "is_aircraft", False) or getattr(e, "is_awacs", False):
+            return False
+        if getattr(e, "fleet_id", 0):
+            return True
+        return e.pos.distance_to(self.player.pos) <= DIRECTOR["field_radius"]
+
+    def near_field_power(self):
+        """玩家附近 / 野战舰队的敌军战力（不含远处战略网络单位）。"""
+        return sum(self.unit_power(e) for e in self.enemies
+                   if self._is_field_enemy(e))
+
     def field_power(self):
-        """场上敌军总战力（只算活着的）。"""
-        return sum(self.unit_power(e) for e in self.enemies if not e.dead)
+        """当前敌军总战力（含远处战略网络单位，用于导演预算与压力显示）。"""
+        return sum(self.unit_power(e) for e in self.enemies
+                   if not getattr(e, "dead", False))
 
     def player_power(self):
         """玩家战力指数：血量 / 伤害倍率 / 挂载等级 / 武器 / 殖民地。"""
@@ -24551,13 +24759,17 @@ class Game:
             n = 1 + int(self.time / SPAWN["batch_time_step"])
             self.spawn_patrol_squad(min(n, SPAWN["batch_max"]))
             return
-        if self.field_power() >= self.director_allowance:
+        # 开局保底：远处基地网络会占满总预算与总人数上限，前几分钟近场几乎没有敌人；
+        # 在 early_time 内若近场战力明显偏低，就无视预算与总人数上限补刷一拍。
+        early_ok = (self.time < DIRECTOR["early_time"]
+                    and self.near_field_power() < DIRECTOR["early_allow"])
+        if self.field_power() >= self.director_allowance and not early_ok:
             return
         # 场上人数也随战局逐步放开：开局不至于瞬间铺满，后期才允许满编
         gate = 0.30 + self.time / 1000.0
         cap = int(min(SPAWN["max_enemies"],
                       max(40.0, SPAWN["max_enemies"] * min(1.0, gate))))
-        if len(self.enemies) >= cap:
+        if len(self.enemies) >= cap and not early_ok:
             return
         extra = int(self.player_power_total / DIRECTOR["power_per_extra"])
         n = 1 + int(self.time / SPAWN["batch_time_step"]) + extra
@@ -24973,6 +25185,8 @@ class Game:
         p = self.player
         ang = random.uniform(0, math.tau)
         dist = max(SPAWN["min_distance"], max(WIDTH, HEIGHT) * SPAWN["distance_factor"])
+        if self.time < DIRECTOR["early_time"]:
+            dist = min(dist, DIRECTOR["early_spawn_distance"])
         anchor = self.push_out_of_colony(
             p.pos + Vector2(math.cos(ang), math.sin(ang)) * dist)
         side = Vector2(-math.sin(ang), math.cos(ang))
@@ -25016,6 +25230,15 @@ class Game:
                 e2.anchor = pos2.copy()
                 e2.formation_role = "skirmish"
                 self.attach_squad(e2, anchor, fid)
+        # 开局保底：给新建的巡逻队本机视野，让它们从出生点直接压向玩家槽位，
+        # 而不是停在 1344 外漫游等玩家去找。
+        if self.time < DIRECTOR["early_time"]:
+            for e in self.fleet_members(fid):
+                e.detection_range = max(getattr(e, "detection_range", 0.0), 1600.0)
+                e.has_player_info = True
+                e.last_known_pos = p.pos.copy()
+                e.info_timer = max(getattr(e, "info_timer", 0.0),
+                                   BALANCE["enemy_info_memory"])
 
     def spawn_enemy(self, boss=False):
         # Boss 无视软上限，避免后期怪满场时永远刷不出 Boss
@@ -25201,7 +25424,9 @@ class Game:
         for e in self.enemies:
             if e.dead: continue
             # M1：链路降级/失联时，本机索敌范围缩小。
-            det = e.detection_range * pdm * float(getattr(e, "link_detect_mult", 1.0))
+            det = e.radar_detect_range * pdm * float(getattr(e, "link_detect_mult", 1.0))
+            # 被雷达侦测范围：侦测方雷达范围与被侦测方雷达特征取交集
+            det = min(det, float(getattr(p, "radar_detected_range", det)))
             if e.pos.distance_squared_to(p.pos) < det ** 2:
                 seen.add(e)
 
@@ -25322,7 +25547,9 @@ class Game:
         for e in self.enemies:
             if e.dead:
                 continue
-            if e.pos.distance_to(p.pos) <= p.radar_range:
+            reach_e = min(p.radar_range, float(
+                getattr(e, "radar_detected_range", p.radar_range)))
+            if e.pos.distance_to(p.pos) <= reach_e:
                 live[e.id] = e
                 p.radar_contacts[e.id] = self._radar_snapshot(e, radar)
         for eid in list(p.radar_contacts.keys()):
@@ -25348,7 +25575,9 @@ class Game:
         for e in self.enemies:
             if e.dead or not e.is_stealthed: continue
             d = e.pos - p.pos; dist = d.length()
-            if dist > reach: continue
+            reach_e = min(reach, float(
+                getattr(e, "radar_detected_range", reach)))
+            if dist > reach_e: continue
             if phased:
                 # 相控阵：电子扫描，无需机械扫描线扫过即可全向锁定
                 p.radar_locked[e.id] = max(p.radar_locked.get(e.id, 0.0), lock_time)
@@ -25370,7 +25599,9 @@ class Game:
             # 机械扫描的接触在扫描线经过时更新；相控阵则每个周期全量刷新。
             p.radar_scan_timer = max(period, 0.05)
             live = {e.id: e for e in self.enemies
-                    if not e.dead and e.pos.distance_to(p.pos) <= reach}
+                    if not e.dead
+                    and e.pos.distance_to(p.pos) <= min(
+                        reach, float(getattr(e, "radar_detected_range", reach)))}
             for eid in list(contacts.keys()):
                 e = live.get(eid)
                 if e is None:
@@ -25385,7 +25616,8 @@ class Game:
                 if e.dead:
                     continue
                 d = e.pos - p.pos
-                if d.length() > reach:
+                if d.length() > min(reach, float(
+                        getattr(e, "radar_detected_range", reach))):
                     continue
                 ang = math.atan2(d.y, d.x)
                 if self._radar_sweep_covers(ang, prev_angle, swept, 0.18):
@@ -25477,29 +25709,78 @@ class Game:
         self.ricochets = [r for r in self.ricochets if not r.dead]
 
     # ---- 攻击 ----
+    def manual_aim_target(self):
+        """接管模式下鼠标指向的世界坐标；未接管返回 None。"""
+        p = self.player
+        if not getattr(p, "takeover", False):
+            return None
+        return self.screen_to_world(pygame.mouse.get_pos())
+
+    def manual_aim_dir(self):
+        """接管模式下从母舰指向鼠标的向量；未接管或鼠标压在舰体上返回 None。"""
+        aim = self.manual_aim_target()
+        if aim is None:
+            return None
+        d = aim - self.player.pos
+        if d.length_squared() < 1.0:
+            return None
+        return d
+
+    def toggle_takeover(self):
+        """切换接管模式：武器改为跟随鼠标方向，关闭后恢复自动索敌。"""
+        p = self.player
+        p.takeover = not getattr(p, "takeover", False)
+        # 切换时断开玩家光束，避免继续沿用切换前的自动目标/手动方向
+        for b in self.beams:
+            if b.owner == "player":
+                b.dead = True
+        for w in p.ballistic_weapons:
+            if getattr(w, "beam_kind", None):
+                w.beam = None
+        if p.takeover:
+            self.toast = "// 接管模式：武器跟随鼠标方向"
+        else:
+            self.toast = "// 取消接管：恢复自动索敌"
+        self.toast_timer = 1.6
+        self.play_ui("UI/ui_button_pressed.ogg", 0.8, 0.05)
+
     def update_base_turret(self, dt):
-        """母舰自带武器的炮塔每帧转向：只看目标的世界方向，与母舰朝向无关。"""
-        p = self.player; target = self.nearest_enemy()
-        if not target:
-            return
-        d = target.pos - p.pos
-        if d.length_squared() < 1 or d.length() > BASE_WEAPON["range"]:
-            return
+        """母舰自带武器的炮塔每帧转向：自动模式看目标，接管模式看鼠标。"""
+        p = self.player
+        if getattr(p, "takeover", False):
+            d = self.manual_aim_dir()
+            if d is None:
+                return
+        else:
+            target = self.nearest_enemy()
+            if not target:
+                return
+            d = target.pos - p.pos
+            if d.length_squared() < 1 or d.length() > BASE_WEAPON["range"]:
+                return
         want = math.atan2(d.y, d.x)
         diff = (want - p.base_aim + math.pi) % math.tau - math.pi
         step = p.base_turn_rate * dt
         p.base_aim = (p.base_aim + clamp(diff, -step, step)) % math.tau
 
     def fire_projectiles(self):
-        """母舰自带武器：重型冲击波。炮塔转向目标（见 update_base_turret），对准后单发开火。返回是否真的开火。"""
-        p = self.player; target = self.nearest_enemy()
-        if not target or not self.can_fire() or p.weapon_offline("hva"):
+        """母舰自带武器：重型冲击波。炮塔瞄准后单发开火；接管模式下朝鼠标方向。"""
+        p = self.player
+        if not self.can_fire() or p.weapon_offline("hva"):
             return False
-        d = target.pos - p.pos
-        dist = d.length()
-        if dist > BASE_WEAPON["range"] or dist < 1:
-            return False
-        # ---- 炮塔朝向只由目标世界方向决定，不随母舰朝向改变 ----
+        if getattr(p, "takeover", False):
+            d = self.manual_aim_dir()
+            if d is None:
+                return False
+        else:
+            target = self.nearest_enemy()
+            if not target:
+                return False
+            d = target.pos - p.pos
+            dist = d.length()
+            if dist > BASE_WEAPON["range"] or dist < 1:
+                return False
+        # ---- 炮塔朝向只由目标/鼠标世界方向决定，不随母舰朝向改变 ----
         want = math.atan2(d.y, d.x)
         diff = (want - p.base_aim + math.pi) % math.tau - math.pi
         if abs(diff) > 0.10:
@@ -25535,12 +25816,16 @@ class Game:
 
     def apply_melee_hit(self, w):
         p = self.player; hit_any = False
+        aim_dir = self.manual_aim_dir() if getattr(p, "takeover", False) else None
+        if aim_dir is not None:
+            base_ang = math.degrees(math.atan2(aim_dir.y, aim_dir.x))
+        else:
+            base_ang = math.degrees(math.atan2(p.facing.y, p.facing.x))
         for e in self.enemies:
             if e.dead: continue
             d = e.pos - p.pos; dist = d.length()
             if dist > w.range + e.radius: continue
             ang_to = math.degrees(math.atan2(d.y, d.x))
-            base_ang = math.degrees(math.atan2(p.facing.y, p.facing.x))
             diff = (ang_to - base_ang + 180) % 360 - 180
             if abs(diff) > w.arc / 2: continue
             hit_any = True
@@ -25560,12 +25845,18 @@ class Game:
             return
         c = p.light_cannon; c.cd -= dt
         if c.cd > 0: return
-        c.cd = c.fire_cd; target = self.nearest_enemy()
-        if not target: return
+        c.cd = c.fire_cd
+        if getattr(p, "takeover", False):
+            d = self.manual_aim_dir()
+            if d is None: return
+        else:
+            target = self.nearest_enemy()
+            if not target: return
+            d = target.pos - p.pos
+            if d.length_squared() < 1: return
         self.add_flux(2.0)
         self.sound.play_pick("wpn_energy", ENERGY_SOUNDS["cannon"], 0.5, 0.08)
-        dirv = target.pos - p.pos
-        if dirv.length_squared() < 1: return
+        dirv = Vector2(d)
         dirv.normalize_ip()
         end = p.pos + dirv * c.length
         dmg = c.damage * p.light_cannon_dmg_mult
@@ -25594,16 +25885,28 @@ class Game:
             w.recoil = max(0.0, w.recoil - dt * w.recoil_max / BALANCE["recoil_decay"])
             w.cd -= dt
             if w.burst_left > 0:
+                if getattr(p, "takeover", False):
+                    bd = self.manual_aim_dir()
+                    if bd is not None:
+                        want = math.atan2(bd.y, bd.x)
+                        diff = (want - w.aim_angle + math.pi) % math.tau - math.pi
+                        step = w.turn_rate * dt
+                        w.aim_angle = (w.aim_angle + clamp(diff, -step, step)) % math.tau
                 w.burst_timer -= dt
                 if w.burst_timer <= 0:
                     w.burst_left -= 1; w.burst_timer = 0.06
                     self.fire_ballistic_shot(w)
                 continue
-            target = self.nearest_ballistic_target(w)
-            if not target:
-                continue
+            if getattr(p, "takeover", False):
+                d = self.manual_aim_dir()
+                if d is None:
+                    continue
+            else:
+                target = self.nearest_ballistic_target(w)
+                if not target:
+                    continue
+                d = target.pos - p.pos
             # ---- 炮塔转向：每门武器独立瞄准，转速参考武器自身属性 ----
-            d = target.pos - p.pos
             want = math.atan2(d.y, d.x)
             diff = (want - w.aim_angle + math.pi) % math.tau - math.pi
             step = w.turn_rate * dt
@@ -25613,6 +25916,27 @@ class Game:
             if w.cd > 0: continue
             w.cd = w.fire_cd * p.ballistic_cd_mult
             w.burst_left = w.burst; w.burst_timer = 0.0
+
+    def _start_beam_sound(self, beam, w, volume, throttle):
+        """为光束绑定一个托管声道：循环音持续发声，其余在光束结束时淡出。"""
+        names = ENERGY_SOUNDS.get(getattr(w, "kind", ""))
+        if not names:
+            return
+        rel = os.path.join("wpn_energy", random.choice(names))
+        loop = beam.mode != "burst" and "loop" in rel.lower()
+        beam.sound_rel = rel
+        beam.sound_loop = loop
+        beam.sound_volume = volume
+        beam.sound_channel = self.sound.play_voice(rel, volume, loop=loop,
+                                                   throttle=throttle)
+
+    def _stop_beam_sound(self, beam, fade_ms=80):
+        if getattr(beam, "sound_channel", None) is not None:
+            self.sound.stop_voice(beam.sound_channel, fade_ms)
+            beam.sound_channel = None
+
+    def _stop_all_beam_sounds(self, fade_ms=60):
+        self.sound.stop_all_voices(fade_ms)
 
     def update_player_beam_weapon(self, w, dt):
         """玩家光束武器：持续照射类会一直跟随目标，爆发类由 Beam 计时结束。"""
@@ -25627,12 +25951,27 @@ class Game:
                 b.dead = True
                 w.beam = None
             return
+        takeover = getattr(p, "takeover", False)
+        manual_dir = self.manual_aim_dir() if takeover else None
         if b is not None:
             if not self.can_fire():
                 b.dead = True
                 w.beam = None
                 return
             if b.mode == "burst":
+                return
+            if takeover:
+                if manual_dir is None:
+                    return
+                want = math.atan2(manual_dir.y, manual_dir.x)
+                diff = (want - w.aim_angle + math.pi) % math.tau - math.pi
+                step = w.turn_rate * dt
+                w.aim_angle = (w.aim_angle + clamp(diff, -step, step)) % math.tau
+                b.target = None
+                b.angle = w.aim_angle
+                aim = self.manual_aim_target()
+                if aim is not None:
+                    b.aim_pos = Vector2(aim)
                 return
             tgt = b.target
             valid = (tgt is not None and not getattr(tgt, "dead", False)
@@ -25652,10 +25991,18 @@ class Game:
             return
         if w.cd > 0:
             return
-        target = self.nearest_ballistic_target(w)
-        if not target:
-            return
-        d = target.pos - p.pos
+        if takeover:
+            if manual_dir is None:
+                return
+            target = None
+            d = manual_dir
+            aim_pos = self.manual_aim_target()
+        else:
+            target = self.nearest_ballistic_target(w)
+            if not target:
+                return
+            d = target.pos - p.pos
+            aim_pos = target.pos.copy()
         want = math.atan2(d.y, d.x)
         diff = (want - w.aim_angle + math.pi) % math.tau - math.pi
         if abs(diff) > 0.08:
@@ -25674,7 +26021,7 @@ class Game:
             dps = total / max(0.05, duration)
             beam = Beam("player", w.beam_kind, target, p.pos, w.aim_angle, dps,
                         w.range, mode="burst", duration=duration, weapon=w,
-                        source=p, aim_pos=target.pos.copy(),
+                        source=p, aim_pos=aim_pos.copy(),
                         sweep=float(spec.get("sweep", 0.0)),
                         shield_break=w.shield_break, armor_break=w.armor_break,
                         dtype=w.dtype, damage_total=total)
@@ -25684,22 +26031,30 @@ class Game:
             flux_ps = w.flux * max(1, w.burst) / cycle
             beam = Beam("player", w.beam_kind, target, p.pos, w.aim_angle, dps,
                         w.range, flux_ps=flux_ps, weapon=w, source=p,
-                        aim_pos=target.pos.copy(),
+                        aim_pos=aim_pos.copy(),
                         shield_break=w.shield_break, armor_break=w.armor_break,
                         dtype=w.dtype)
         self.beams.append(beam)
         w.beam = beam
         w.cd = w.fire_cd * p.ballistic_cd_mult
-        k = getattr(w, "kind", "")
-        if k in ENERGY_SOUNDS:
-            self.sound.play_pick("wpn_energy", ENERGY_SOUNDS[k], 0.55, 0.06)
+        self._start_beam_sound(beam, w, 0.55, 0.06)
 
     def fire_ballistic_shot(self, w):
-        p = self.player; target = self.nearest_ballistic_target(w)
-        if (getattr(w, "beam_kind", None) or not target
-                or not self.can_fire()
+        p = self.player
+        if (getattr(w, "beam_kind", None) or not self.can_fire()
                 or p.weapon_offline(getattr(w, "kind", ""))):
             return
+        if getattr(p, "takeover", False):
+            manual_dir = self.manual_aim_dir()
+            if manual_dir is None:
+                return
+            target = None
+            aim_pos = self.manual_aim_target()
+        else:
+            target = self.nearest_ballistic_target(w)
+            if not target:
+                return
+            aim_pos = target.pos
         is_missile = getattr(w, "is_missile", False)
         if is_missile:
             if p.missile_ammo < 1.0:
@@ -25742,12 +26097,12 @@ class Game:
                             emp=getattr(w, "emp", 0.0), style=style)
             pr.slow = getattr(w, "slow", 0.0)
             pr.vs_air = getattr(w, "vs_air", False)
-            pr.aim_pos = target.pos.copy()
+            pr.aim_pos = aim_pos.copy()
             rate = clamp(4.6 - w.proj_speed / 600.0 - w.radius * 0.12, 1.7, 3.8)
             flight_life = max(2.6, w.base_range / max(120.0, w.proj_speed) * 1.9 + 1.2)
             pr.launch_as_missile(target, launch_angle, w.proj_speed,
                                  life=flight_life, turn_rate=rate,
-                                 aim_pos=target.pos.copy())
+                                 aim_pos=aim_pos.copy())
             self.projectiles.append(pr)
             self.spawn_particles(pr.pos, (205, 205, 205), 3, speed=55, life=0.3)
             w.recoil = min(w.recoil_max, w.recoil + w.kick)
@@ -25763,7 +26118,7 @@ class Game:
                         emp=getattr(w, "emp", 0.0), style=style)
         pr.slow = getattr(w, "slow", 0.0)
         pr.vs_air = getattr(w, "vs_air", False)
-        pr.aim_pos = target.pos.copy()      # 供子弹头归向
+        pr.aim_pos = aim_pos.copy()      # 供子弹头归向
         self.projectiles.append(pr)
         w.recoil = min(w.recoil_max, w.recoil + w.kick)
 
@@ -26176,9 +26531,7 @@ class Game:
         self.beams.append(b)
         w.beam = b
         w.cd = w.fire_cd
-        k = getattr(w, "kind", "")
-        if k in ENERGY_SOUNDS:
-            self.sound.play_pick("wpn_energy", ENERGY_SOUNDS[k], 0.35, 0.07)
+        self._start_beam_sound(b, w, 0.35, 0.07)
 
     def fire_enemy_shot(self, e, w, tgt=None):
         p = self.player
@@ -26478,6 +26831,11 @@ class Game:
         for b in self.beams:
             if b.dead:
                 continue
+            # 暂停/切界面会统一停掉托管声道；持续光束恢复后接着循环
+            if (b.sound_loop and b.sound_channel is not None
+                    and not self.sound.voice_busy(b.sound_channel)):
+                b.sound_channel = self.sound.play_voice(
+                    b.sound_rel, b.sound_volume, loop=True)
             if b.owner == "player":
                 src = p
                 w = b.weapon
@@ -26492,7 +26850,12 @@ class Game:
             if b.mode == "burst":
                 b.life += dt
                 tgt = b.target
-                if tgt is not None and not getattr(tgt, "dead", False):
+                if b.owner == "player" and getattr(p, "takeover", False):
+                    aim = self.manual_aim_target()
+                    if aim is not None:
+                        b.aim_pos = Vector2(aim)
+                        tgt = None
+                elif tgt is not None and not getattr(tgt, "dead", False):
                     b.aim_pos = Vector2(tgt.pos)
                 d = b.aim_pos - src.pos
                 if d.length_squared() > 1.0:
@@ -26507,16 +26870,26 @@ class Game:
                         b.angle = math.atan2(dd.y, dd.x)
             else:
                 tgt = b.target
-                valid = (tgt is not None and not getattr(tgt, "dead", False)
-                         and (b.owner != "player" or self.can_target(tgt)))
-                if valid:
-                    valid = (tgt.pos.distance_to(src.pos)
-                             <= b.range + getattr(tgt, "radius", 0) + 20.0)
-                if not valid:
-                    b.dead = True
-                    continue
-                if b.owner == "player" and b.flux_ps > 0.0:
-                    self.add_flux(b.flux_ps * dt)
+                if b.owner == "player" and getattr(p, "takeover", False):
+                    aim = self.manual_aim_target()
+                    if aim is not None:
+                        dd = aim - src.pos
+                        if dd.length_squared() > 1.0:
+                            b.angle = math.atan2(dd.y, dd.x)
+                            b.aim_pos = Vector2(aim)
+                    if b.flux_ps > 0.0:
+                        self.add_flux(b.flux_ps * dt)
+                else:
+                    valid = (tgt is not None and not getattr(tgt, "dead", False)
+                             and (b.owner != "player" or self.can_target(tgt)))
+                    if valid:
+                        valid = (tgt.pos.distance_to(src.pos)
+                                 <= b.range + getattr(tgt, "radius", 0) + 20.0)
+                    if not valid:
+                        b.dead = True
+                        continue
+                    if b.owner == "player" and b.flux_ps > 0.0:
+                        self.add_flux(b.flux_ps * dt)
             b.pos = b.origin_from(src)
             d = Vector2(math.cos(b.angle), math.sin(b.angle))
             b.end = b.pos + d * b.range
@@ -26920,6 +27293,9 @@ class Game:
             else: alive.append(e)
         self.enemies = alive
         self.projectiles = [pr for pr in self.projectiles if not pr.dead]
+        for b in self.beams:
+            if b.dead:
+                self._stop_beam_sound(b)
         self.beams = [b for b in self.beams if not b.dead]
         self.gems = [g for g in self.gems if not g.dead]
 
@@ -26995,6 +27371,7 @@ class Game:
         self.draw_particles(surf, cam, zoom)
         self.draw_nuke_arcs(surf)
         self.draw_player(surf, cam, zoom, p)
+        self.draw_takeover_reticle(surf, cam, zoom, p)
         self.draw_defense_laser(surf, cam, zoom, p)
         self.draw_radar_around_player(surf, cam, zoom)
         self.draw_rangefinder(surf, cam, zoom)
@@ -28440,6 +28817,108 @@ class Game:
                 tx, ty = self.world_to_screen(d.target.pos, cam, zoom)
                 pygame.draw.line(surf, shade(d.color, 0.45), (sx, sy), (tx, ty), 1)
 
+    def _draw_enemy_ability_unit(self, surf, e, sx, sy, r, col, zoom, style):
+        """M6–M10 能力节点：抽象轮廓 + 能力可视化；普通单位仍走 draw_enemies 的几何体分支。
+
+        参照预警机的表现方式：轮廓只表示“它是什么”，附加的圈/弧/波形/绕飞子机表明它此刻在做什么。
+        """
+        now = pygame.time.get_ticks() / 1000.0
+        display = ENEMY_WARFARE_CFG["display"]
+        if style == "c2":
+            # 机动指挥车：方框 + 菱形核心 + 桅杆 + 向上广播的指挥波
+            command = (getattr(self, "enemy_engineering", {}) or {}).get("command", {})
+            moving = command.get("phase") == "moving"
+            body = shade(col, 0.55) if moving else col
+            pygame.draw.rect(surf, body, (sx - r, sy - r, r * 2, r * 2), 1)
+            d = max(2.0, r * 0.46)
+            pygame.draw.polygon(surf, body, [(sx, sy - d), (sx + d, sy),
+                                             (sx, sy + d), (sx - d, sy)], 1)
+            mast_y = sy - r * 1.62
+            pygame.draw.line(surf, body, (sx, sy - r), (sx, mast_y), 1)
+            pygame.draw.circle(surf, body, (int(sx), int(mast_y)), 2, 1)
+            wave = shade(VISUAL["cyan"], 0.30 if moving else 0.75)
+            for k in (1.15, 1.60):
+                rad = r * k
+                pygame.draw.arc(surf, wave, (sx - rad, sy - rad, rad * 2, rad * 2),
+                                0.35, math.pi - 0.35, 1)
+        elif style == "spectrum":
+            # 频谱监测站：菱形 + 天线 + 动态频谱波形
+            pts = [(sx, sy - r), (sx + r, sy), (sx, sy + r), (sx - r, sy)]
+            pygame.draw.polygon(surf, col, pts, 1)
+            mast_y = sy - r * 1.52
+            pygame.draw.line(surf, col, (sx, sy - r), (sx, mast_y), 1)
+            pygame.draw.circle(surf, col, (int(sx), int(mast_y)), 2, 1)
+            wave_pts = []
+            for i in range(13):
+                u = i / 12.0
+                env = math.sin(u * math.pi)
+                px = sx - r * 0.72 + u * r * 1.44
+                py = sy + math.sin(now * 5.4 + u * 8.0) * r * 0.28 * env
+                wave_pts.append((px, py))
+            pygame.draw.lines(surf, col, False, wave_pts, 1)
+        elif style == "jamming":
+            # EW 指挥车：方框 + 发射核心 + 左右扩散的脉冲干扰弧
+            pygame.draw.rect(surf, col, (sx - r, sy - r, r * 2, r * 2), 1)
+            pygame.draw.circle(surf, col, (sx, sy), max(2, r // 3), 1)
+            pulse = 0.5 + 0.5 * math.sin(now * 5.2)
+            arc_col = shade(col, 0.35 + 0.35 * pulse)
+            for k in (1.25, 1.65):
+                rad = r * k
+                rect = (sx - rad, sy - rad, rad * 2, rad * 2)
+                pygame.draw.arc(surf, arc_col, rect, -0.62, 0.62, 1)
+                pygame.draw.arc(surf, arc_col, rect, math.pi - 0.62, math.pi + 0.62, 1)
+        elif style == "radar":
+            # 防空雷达车：方框 + 扫描线 + 开启时的真实拦截圈；关机时压暗并画斜线
+            on = getattr(e, "radar_on", True)
+            ring_r = int(float(ENEMY_WARFARE_CFG["air_defense"]["intercept_range"]) * zoom)
+            if on and 0 < ring_r < float(display.get("ability_ring_max_px", 900)):
+                pygame.draw.circle(surf, shade(VISUAL["cyan"], 0.22), (sx, sy), ring_r, 1)
+            pygame.draw.rect(surf, col, (sx - r, sy - r, r * 2, r * 2), 1)
+            if on:
+                sweep = now * float(display.get("sweep_speed", 3.0))
+                pygame.draw.line(surf, VISUAL["cyan"], (sx, sy),
+                                 (sx + math.cos(sweep) * r * 2.2,
+                                  sy + math.sin(sweep) * r * 2.2), 1)
+            else:
+                pygame.draw.line(surf, col, (sx - r * 0.75, sy - r * 0.75),
+                                 (sx + r * 0.75, sy + r * 0.75), 1)
+        elif style == "swarm":
+            # 蜂群控制车：空心六边 + 控制核心 + 绕飞的子机（与自杀无人机同色）
+            pts = [(sx + math.cos(math.tau * n / 6) * r,
+                    sy + math.sin(math.tau * n / 6) * r) for n in range(6)]
+            pygame.draw.polygon(surf, col, pts, 1)
+            pygame.draw.circle(surf, col, (sx, sy), max(2, r // 3), 1)
+            drone_col = UNIT_COLORS.get("suicide_drone", col)
+            for n in range(3):
+                a = now * 1.3 + math.tau * n / 3
+                px = sx + math.cos(a) * r * 1.62
+                py = sy + math.sin(a) * r * 1.62
+                pygame.draw.line(surf, shade(col, 0.30), (sx, sy), (px, py), 1)
+                s = max(2.0, r * 0.22)
+                pygame.draw.polygon(surf, drone_col, [(px, py - s), (px + s, py),
+                                                      (px, py + s), (px - s, py)])
+        elif style == "engineer":
+            # 工程兵分队：方框 + 十字，区分于抢修单位的圆形本体
+            pygame.draw.rect(surf, col, (sx - r, sy - r, r * 2, r * 2), 1)
+            arm = max(3.0, r * 0.48)
+            pygame.draw.line(surf, col, (sx - arm, sy), (sx + arm, sy), 2)
+            pygame.draw.line(surf, col, (sx, sy - arm), (sx, sy + arm), 2)
+        elif style == "repair":
+            # 抢修分队 / 维修无人机：圆 + 十字
+            pygame.draw.circle(surf, col, (sx, sy), r, 1)
+            arm = max(2.5, r * 0.46)
+            pygame.draw.line(surf, col, (sx - arm, sy), (sx + arm, sy), 2)
+            pygame.draw.line(surf, col, (sx, sy - arm), (sx, sy + arm), 2)
+        elif style == "hazard":
+            # 雷区：圆 + 四向外刺 + 中心触发点
+            pygame.draw.circle(surf, col, (sx, sy), r, 1)
+            for n in range(4):
+                a = math.tau * n / 4.0 + 0.4
+                pygame.draw.line(surf, col,
+                                 (sx + math.cos(a) * r * 0.45, sy + math.sin(a) * r * 0.45),
+                                 (sx + math.cos(a) * r, sy + math.sin(a) * r), 1)
+            pygame.draw.circle(surf, col, (sx, sy), max(1, r // 6))
+
     def draw_enemies(self, surf, cam, zoom, p):
         sa_hide = self.modules.get("sa", False)
         self._label_jobs = []
@@ -28485,7 +28964,10 @@ class Game:
                     pygame.draw.circle(surf, VISUAL["ui_green"], (sx, sy), rr + 2, 2)
                 continue
             col = VISUAL["white"] if e.flash > 0 else e.color
+            if e.kind == "air_defense_radar" and not getattr(e, "radar_on", True):
+                col = shade(col, 0.45)
             r_e = int(max(3, e.radius * zoom))
+            style = ENEMY_WARFARE_CFG["display"]["styles"].get(e.kind)
             if e.kind == "elite":
                 # 精英：本体圆 + 外圈双环 + 类型标记（与光环可视化配套）
                 et = getattr(e, "elite_type", "armored")
@@ -28525,52 +29007,8 @@ class Game:
             elif e.is_data_node:
                 pygame.draw.rect(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
                 pygame.draw.line(surf, VISUAL["cyan"], (sx, sy - r_e), (sx, sy - r_e * 2), 1)
-            elif e.kind == "minefield":
-                pygame.draw.circle(surf, col, (sx, sy), r_e, 1)
-                for n in range(4):
-                    a = math.tau * n / 4.0 + 0.4
-                    pygame.draw.line(surf, col, (sx, sy),
-                                     (sx + math.cos(a) * r_e, sy + math.sin(a) * r_e), 1)
-            elif e.kind == "air_defense_radar":
-                rc = col if getattr(e, "radar_on", True) else shade(col, 0.40)
-                pygame.draw.rect(surf, rc, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
-                sweep = pygame.time.get_ticks() / 1000.0 * 2.2 if getattr(e, "radar_on", True) else 0.0
-                pygame.draw.line(surf, rc, (sx, sy),
-                                 (sx + math.cos(sweep) * r_e, sy + math.sin(sweep) * r_e), 1)
-                if not getattr(e, "radar_on", True):
-                    pygame.draw.line(surf, rc, (sx - r_e, sy - r_e), (sx + r_e, sy + r_e), 1)
-            elif e.kind == "spectrum_station":
-                pts = [(sx, sy - r_e), (sx + r_e, sy), (sx, sy + r_e), (sx - r_e, sy)]
-                pygame.draw.polygon(surf, col, pts, 1)
-                pygame.draw.arc(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2),
-                                0.4, 2.7, 1)
-            elif e.kind == "mobile_command":
-                pygame.draw.rect(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
-                pygame.draw.line(surf, col, (sx, sy - r_e), (sx, sy - r_e * 2), 1)
-                pygame.draw.circle(surf, col, (sx, sy - r_e * 2), 2, 1)
-            elif e.kind == "ew_command":
-                pygame.draw.circle(surf, col, (sx, sy), r_e, 1)
-                pygame.draw.arc(surf, col, (sx - r_e * 2, sy - r_e, r_e * 4, r_e * 2),
-                                0.3, 2.8, 1)
-                pygame.draw.arc(surf, col, (sx - r_e * 2, sy - r_e, r_e * 4, r_e * 2),
-                                3.4, 5.9, 1)
-            elif e.kind == "swarm_control":
-                pygame.draw.rect(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
-                pygame.draw.circle(surf, col, (sx, sy), max(2, r_e // 2), 1)
-            elif e.kind == "suicide_drone":
-                pts = [(sx, sy - r_e), (sx + r_e, sy), (sx, sy + r_e), (sx - r_e, sy)]
-                pygame.draw.polygon(surf, col, pts)
-            elif e.kind == "micro_recon":
-                pygame.draw.circle(surf, col, (sx, sy), max(2, r_e // 2), 1)
-                pygame.draw.line(surf, col, (sx + r_e, sy), (sx + r_e + 4, sy), 1)
-            elif e.kind in ("engineer_squad", "repair_squad"):
-                pygame.draw.rect(surf, col, (sx - r_e, sy - r_e, r_e * 2, r_e * 2), 1)
-                pygame.draw.line(surf, col, (sx - r_e + 2, sy), (sx + r_e - 2, sy), 2)
-                pygame.draw.line(surf, col, (sx, sy - r_e + 2), (sx, sy + r_e - 2), 2)
-            elif e.kind == "repair_drone":
-                pygame.draw.circle(surf, col, (sx, sy), r_e, 1)
-                pygame.draw.line(surf, col, (sx - r_e + 2, sy), (sx + r_e - 2, sy), 1)
-                pygame.draw.line(surf, col, (sx, sy - r_e + 2), (sx, sy + r_e - 2), 1)
+            elif style:
+                self._draw_enemy_ability_unit(surf, e, sx, sy, r_e, col, zoom, style)
             else:
                 # 近战单位按体型区分：中型六边、小型菱形、普通圆形
                 if e.radius >= 18:
@@ -29055,15 +29493,48 @@ class Game:
         draw_text(surf, t("equip_flare_label"), FONT_SMALL, EQUIP_CFG["flare"]["color"], px - R, py + R + 4)
         draw_text(surf, t("equip_flare_key"), FONT_SMALL, EQUIP_CFG["flare"]["color"], px - R + 52, py + R + 4)
 
+    def draw_takeover_reticle(self, surf, cam, zoom, p):
+        """接管模式：从母舰到鼠标画虚线，并在鼠标处画准星。"""
+        if not getattr(p, "takeover", False):
+            return
+        px, py = self.world_to_screen(p.pos, cam, zoom)
+        mx, my = pygame.mouse.get_pos()
+        col = shade(VISUAL["orange"], 0.75)
+        dx, dy = mx - px, my - py
+        ln = math.hypot(dx, dy)
+        if ln > 4:
+            ux, uy = dx / ln, dy / ln
+            dash, gap = 10, 7
+            s = 0.0
+            while s < ln:
+                e = min(s + dash, ln)
+                pygame.draw.line(surf, col,
+                                 (px + ux * s, py + uy * s),
+                                 (px + ux * e, py + uy * e), 1)
+                s += dash + gap
+        r = 11
+        pygame.draw.circle(surf, col, (mx, my), r, 1)
+        pygame.draw.line(surf, col, (mx - r - 4, my), (mx - 5, my), 1)
+        pygame.draw.line(surf, col, (mx + 5, my), (mx + r + 4, my), 1)
+        pygame.draw.line(surf, col, (mx, my - r - 4), (mx, my - 5), 1)
+        pygame.draw.line(surf, col, (mx, my + 5), (mx, my + r + 4), 1)
+        pygame.draw.circle(surf, col, (mx, my), 2)
+
     def draw_rangefinder(self, surf, cam, zoom):
         p = self.player
         if not p.ballistic_weapons: return
         px, py = self.world_to_screen(p.pos, cam, zoom)
         max_range = max(w.range + p.ballistic_range_bonus for w in p.ballistic_weapons)
         w_ref = max(p.ballistic_weapons, key=lambda w: w.range)
-        target = self.nearest_ballistic_target(w_ref)
-        dist = target.pos.distance_to(p.pos) if target else 0.0
-        out_of_range = (target is not None and dist > max_range)
+        manual = getattr(p, "takeover", False)
+        aim_pt = self.manual_aim_target() if manual else None
+        target = None if manual else self.nearest_ballistic_target(w_ref)
+        if manual:
+            dist = aim_pt.distance_to(p.pos) if aim_pt is not None else 0.0
+            out_of_range = (aim_pt is not None and dist > max_range)
+        else:
+            dist = target.pos.distance_to(p.pos) if target else 0.0
+            out_of_range = (target is not None and dist > max_range)
         ui_w = VISUAL["rangefinder_w"]; ui_h = VISUAL["rangefinder_h"]
         ui_x = 20; ui_y = HEIGHT - ui_h - 90
         layer = pygame.Surface((ui_w, ui_h), pygame.SRCALPHA)
@@ -29072,7 +29543,7 @@ class Game:
         pygame.draw.rect(surf, VISUAL["rangefinder_border"], (ui_x, ui_y, ui_w, ui_h), 1)
         col = VISUAL["ui_green"]
         draw_text(surf, t("rangefinder_title"), FONT_SMALL, col, ui_x + 8, ui_y + 4)
-        if target:
+        if target or aim_pt is not None:
             draw_text(surf, t("rangefinder_dist", dist=dist),
                       FONT_SMALL, col, ui_x + 8, ui_y + 20)
         else:
@@ -29090,15 +29561,22 @@ class Game:
         if out_of_range:
             draw_text(surf, t("rangefinder_out"), FONT_SMALL, VISUAL["red"],
                       ui_x + ui_w - 90, ui_y + 4)
-        if target:
-            tx, ty = self.world_to_screen(target.pos, cam, zoom)
+        if target or aim_pt is not None:
+            pos = target.pos if target is not None else aim_pt
+            tx, ty = self.world_to_screen(pos, cam, zoom)
             pygame.draw.line(surf, VISUAL["ui_green_dim"], (px, py), (tx, ty), 1)
-            pygame.draw.circle(surf, VISUAL["ui_green"], (tx, ty), int(target.radius * zoom) + 6, 1)
+            if target is not None:
+                pygame.draw.circle(surf, VISUAL["ui_green"], (tx, ty),
+                                   int(target.radius * zoom) + 6, 1)
 
     def draw_melee(self, surf, w, px, py, zoom):
         if w.swing <= 0: return
         p = self.player
-        base_ang = math.degrees(math.atan2(p.facing.y, p.facing.x))
+        aim_dir = self.manual_aim_dir() if getattr(p, "takeover", False) else None
+        if aim_dir is not None:
+            base_ang = math.degrees(math.atan2(aim_dir.y, aim_dir.x))
+        else:
+            base_ang = math.degrees(math.atan2(p.facing.y, p.facing.x))
         arc = w.arc; range_px = w.range * zoom
         start = math.radians(base_ang - arc / 2); end = math.radians(base_ang + arc / 2)
         points = [(px, py)]; steps = 12
@@ -29296,6 +29774,8 @@ class Game:
             pygame.draw.circle(surf, col if ok else TUI["line"], (dx + 3, stat_y + 22), 3)
             draw_text(surf, label, FONT_MONO_S, TUI["subtle"], dx + 10, stat_y + 16)
             dx += 46
+        if getattr(p, "takeover", False):
+            draw_text(surf, "TAKEOVER", FONT_MONO_S, VISUAL["orange"], dx + 6, stat_y + 16)
 
         # ---- 核战争 HUD 行（NUCLEAR）----
         nphase = self.nuclear_phase_info()
@@ -29519,7 +29999,7 @@ class Game:
         pygame.draw.line(surf, TUI["line"], (20, H - 44), (W - 20, H - 44), 1)
         unread = getattr(self, "net_unread", 0)
         net_hint = f"[U] 网络({unread})" if unread > 0 else "[U] 网络"
-        draw_text(surf, f"[空格] 暂停   [E] 生产   [C] 殖民地   [TAB] 装配   [I] 背包"
+        draw_text(surf, f"[空格] 暂停   [E] 生产   [C] 殖民地   [TAB] 装配   [I] 背包   [V] 接管"
                         f"   [G] 核弹   {net_hint}   [ESC] 菜单", FONT_MONO_S,
                   TUI["subtle"], 20, H - 32)
         draw_text_right(surf, f"ZOOM x{p.camera_zoom:.2f}", FONT_MONO_S,
@@ -32470,13 +32950,13 @@ class Game:
         if c.hp <= 0:
             return [("已摧毁", VISUAL["red"])]
         if c.famine:
-            out.append(("缺粮", VISUAL["red"]))
+            out.append(("食品短缺", VISUAL["red"]))
         if c.unrest:
-            out.append(("缺日用品", VISUAL["orange"]))
+            out.append(("日用品短缺", VISUAL["orange"]))
         if getattr(c, "short_luxury", False):
-            out.append(("缺奢侈品", VISUAL["orange"]))
+            out.append(("奢侈品不足", VISUAL["orange"]))
         if getattr(c, "short_drugs", False):
-            out.append(("缺药物", VISUAL["orange"]))
+            out.append(("药物短缺", VISUAL["orange"]))
         stopped = [COLONY_CFG["facilities"].get(fid, {}).get("name", fid)
                    for fid, st in c.production.items() if self._production_stopped(st)]
         if stopped:
@@ -32771,7 +33251,7 @@ class Game:
                     if l.get("kind") == "shipping") // 2
         surveyed = sum(1 for s in self.sites if s.surveyed)
 
-        draw_text(surf, "C O L O N Y   N E T W O R K", FONT_MONO_L, VISUAL["accent"],
+        draw_text(surf, " ", FONT_MONO_L, VISUAL["accent"],
                   panel.centerx, panel.top + 8, center=True)
         ui_text_right(surf, f"{self.player.gold} G", FONT_MONO, VISUAL["gold"],
                       x1 - 56, panel.top + 16)
@@ -32990,7 +33470,7 @@ class Game:
                 if not can_dist:
                     label = "需抵近建设地址后才能建立"
                 elif not can_gold:
-                    label = f"金币不足 · 需要 {COLONY_SITE_CFG['found_cost']} G"
+                    label = f"资源不足 需要 {COLONY_SITE_CFG['found_cost']} G"
                 else:
                     label = f"建立殖民地  {COLONY_SITE_CFG['found_cost']} G"
                 self._draw_button(surf, btn, label, can, primary=True)

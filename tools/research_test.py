@@ -78,8 +78,8 @@ def main():
         "实验室只产出数据，不应额外产出金币"
     assert "supplies" in mod.COLONY_RES_ORDER, "实验室补给消耗需要出现在资源顺序中"
     tabs = mod.RESEARCH_TAB_IDS
-    assert len(mod.RESEARCH_IDS) == 29
-    assert len(tabs["theory"]) == 8 and len(tabs["applied"]) == 16 \
+    assert len(mod.RESEARCH_IDS) == 37
+    assert len(tabs["theory"]) == 12 and len(tabs["applied"]) == 20 \
         and len(tabs["equipment"]) == 5
     assert set(tabs["theory"]) | set(tabs["applied"]) | set(tabs["equipment"]) \
         == set(mod.RESEARCH_IDS)
@@ -255,6 +255,11 @@ def main():
     assert approx(g.research_lab_data(1), base_lab * 1.40)
     assert approx(g.colony_industry_efficiency(c, "light_industry"), base_industry * 1.25)
     assert approx(g.colony_pop_growth(c)[0], base_growth * 1.20, 1e-4)
+    # 三阶应用科技：智能工厂 / 轨道农业
+    g.research_done.add("smart_factory")
+    g.research_done.add("orbital_farming")
+    assert approx(g.colony_industry_efficiency(c, "light_industry"), base_industry * 1.35)
+    assert approx(g.colony_pop_demands(c)["goods"], base_goods * 0.75)
 
     # 玩家战斗科技实时加成。
     set_research()
@@ -264,14 +269,16 @@ def main():
     base_lpc_dmg = p.lpc_damage_mult
     base_shield_regen = p.shield_regen
     base_armor = p.armor
+    base_cr_decay = p.cr_decay_mult
     g.research_done = {"fire_control", "rapid_reload", "fighter_control",
-                       "shield_flow", "armor_craft"}
+                       "shield_flow", "armor_craft", "readiness_drill"}
     g.sync_research_effects(force=True)
     assert approx(p.ballistic_damage_mult, base_ballistic_dmg * 1.05)
     assert approx(p.ballistic_cd_mult, base_ballistic_cd * (1.0 / 1.05))
     assert approx(p.lpc_damage_mult, base_lpc_dmg * 1.08)
     assert approx(p.shield_regen, base_shield_regen * 1.10)
     assert approx(p.armor, base_armor + 6.0)
+    assert approx(p.cr_decay_mult, base_cr_decay * 0.90)
 
     # 模块化船坞：+2 OP 由科研状态实时结算，旧存档不重复加。
     set_research(done={"standard", "rail_prefab", "efficient_production"})
@@ -309,6 +316,12 @@ def main():
     g.sync_research_effects(force=True)
     assert g.research_upgrade_cap("hp_up") == 10
     assert g.research_upgrade_cap("shield_regen") == 6
+    assert g.research_next_cap_node("hp_up")["id"] == "survival_theory_iii"
+    g.research_done.add("survival_theory_iii")
+    g.sync_research_effects(force=True)
+    assert g.research_upgrade_cap("hp_up") == 13
+    assert g.research_upgrade_cap("shield_regen") == 8
+    assert g.research_upgrade_cap("armor_up") == 10
     assert g.research_next_cap_node("hp_up") is None
     # 旧存档已有超过当前理论上限的等级：保留等级，但暂时不能再买。
     set_research()
@@ -317,7 +330,7 @@ def main():
     assert g.research_upgrade_cap("hp_up") == 4
     g.research_done = {"survival_theory"}
     g.sync_research_effects(force=True)
-    assert g.item_maxed(hp_item), "旧档 9 级 > 基础/高等 7 级，仍不能买"
+    assert g.item_maxed(hp_item), "旧档 9 级 > 一阶 7 级，仍不能买"
     g.research_done.add("survival_theory_ii")
     g.sync_research_effects(force=True)
     assert not g.item_maxed(hp_item), "升到 10 级上限后可以继续买到 10 级"
